@@ -1,0 +1,822 @@
+{
+ "generated": "2026-12-28T22:26:57.425Z",
+ "source": "DSCToolkt custom-content-data.js (50b9f1d2) + fill-in pass",
+ "rule": "first occurrence in file order wins; dropped variants archived here",
+ "sections": {
+  "CUSTOM_SUBCLASSES": {
+   "kept": 476,
+   "dropped": 18,
+   "droppedItems": [
+    {
+     "index": 191,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FALLING_PHOENIX",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FALLING_PHOENIX",
+      "name": "Falling Phoenix",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Cultivators learning the Falling Phoenix technique have a predilection for fire. Some particularly enjoy raining it from the heavens, and seize on any chance to do so.",
+      "features": [
+       {
+        "name": "Conjured Phoenix",
+        "lvl": 3,
+        "text": "You gain the cantrip Create Bonfire, and add {{phoenix:cantrip}} to the damage dealt by it."
+       },
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "Phoenix Fall",
+        "lvl": 7,
+        "text": "You may cast Burning Hands using 2 ki points. Additionally, whenever you cast Create Bonfire, you may make an attack as a bonus action."
+       },
+       {
+        "name": "Phoenix's Vestment",
+        "lvl": 11,
+        "text": "Whenever you are in your internal stance you instead gain immunity to fire damage. Additionally, your abilities ignore fire resistance, and treat fire immunity as fire resistance."
+       },
+       {
+        "name": "Winged Wildfire",
+        "lvl": 11,
+        "text": "While in your external stance you gain fiery wings and a fly speed of 60 feet. While in internal stance you may spend 1 ki point to cast Feather Fall."
+       },
+       {
+        "name": "Phoenix Arisen",
+        "lvl": 15,
+        "text": "When an attack would reduce you to 0 hit points, you may instead fall out of your current stance and be reduced to 1 hit point and 0 ki remaining. The attacker takes 2d{{arisen:die}} + 1d{{arisen:die}} fire damage per ki point you had left before you were reduced to 0."
+       }
+      ]
+     }
+    },
+    {
+     "index": 324,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_SOUL_ARMS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_SOUL_ARMS",
+      "name": "Soul Arms",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "This technique is taught to those who excel and meditative introspection. This is due to the required ability to find a soul space with which to house the weapons that will become your soul arms. The users of this technique will find themselves turned into whirlwinds of blades, storms of strikes, and never without a weapon.",
+      "features": [
+       {
+        "name": "Armoury",
+        "lvl": 3,
+        "text": "You may choose up to {{proficiency}} in magical or non-magical weapons and attune to them over a long rest. These don't count against your total three attunement slots, magical or otherwise.\r\n\t\t\tYou can then dismiss the weapon, shunting it into a space formed in your core, and it appears whenever you take your stance thereafter. The weapons appear at your feet if you die, meditate over a different weapon that would replace one, or if you use a long rest to end the attunement. The weapon appears at your feet if it is in your space when the bond breaks.\r\n\t\t\tYou can summon a weapon by taking either stance or as a free action. Ending or switching stances allows you to make the current weapon disappear and conjure  a new one if you take another stance. Your conjured weapons disappear if they are more than 5 feet away from you for 1 minute or more. They also disappear if you dismiss these weapons (no action required), or if you die.\r\n\t\t\tAdditionally, you can use your Intelligence modifier for attack and damage rolls with melded weapons."
+       },
+       {
+        "name": "Weapon Forms",
+        "lvl": 3,
+        "text": "When you would take a stance with one of your attuned weapons you gain additional abilities called Forms. You may choose a Form to take, dependent on the weapon properties, whenever you would swap to, from, or attack with a weapon. You can only use one Form at a time, unless otherwise stated, even if the weapon you use would have multiple properties."
+       },
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "Style Master",
+        "lvl": 7,
+        "text": "Upon reaching 7th level, you master appropriate styles for your melded weapons. You choose an additional fighting style. Whenever you would summon or swap a weapon, you may also change this additional style to another you do not know.\nAdditionally, Whenever you reach a level in this class that grants the Ability Score Improvement feature, you can replace a fighting style you know with another fighting style available."
+       },
+       {
+        "name": "Barrage",
+        "lvl": 11,
+        "text": "You may spend 1 ki point to make an attack as a bonus action."
+       },
+       {
+        "name": "Master of Many Forms",
+        "lvl": 15,
+        "text": "If a weapon you would use has multiple properties, you may use one additional Form at a time, for a total of two."
+       }
+      ]
+     }
+    },
+    {
+     "index": 352,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_KI_FORTRESS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_KI_FORTRESS",
+      "name": "Ki Fortress",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Ki Fortress adepts are taught that the best offense is a perfect defense. They learn that the shield should be the first weapon you grab, not the sword. Disciples of the technique strive to become and impenetrable wall between their allies and those who would do harm.",
+      "features": [
+       {
+        "name": "Ki Shields",
+        "lvl": 3,
+        "text": "Shields are now a d6 light versatile (d8) bludgeoning weapon for you. You may don a shield with the same Use an object action you use to draw it. Magic shields that have bonuses to AC also apply the same bonuses to any attack and damage rolls you make with those shields. You gain the ability to cast spells, using your shield as a spellcasting focus. You now know the cantrips Blade Ward and True Strike, and you may target {{proficiency}} creatures within your aura whenever you cast them. \r\n\t\t\tYou may spend 1 ki point and cast the 1st level spells from the list below using Intelligence as your spellcasting modifier. You may cast any spell from the list as a bonus action."
+       },
+       {
+        "name": "Shield Legerdemain",
+        "lvl": 3,
+        "text": "You may spent a ki point to cast Shield on an ally as a reaction when they are within your aura and are about to be hit by an attack."
+       },
+       {
+        "name": "Force Shields",
+        "lvl": 7,
+        "text": "You may make a thrown weapon attack with an energy version of your shield, with a range of 15/30 using Strength for attack and damage rolls. It deals 1d6 force damage and additional damage equal to any magic AC bonuses imparted by the shield. The shield shatters on impact."
+       },
+       {
+        "name": "Last Bastion",
+        "lvl": 11,
+        "text": "As long as you have 1 ki point remaining, you may use a bonus action to brace yourself. Until the end of your next turn, your movement speed becomes 0, you act as three-quarters cover for creatures medium size or smaller in a 15 foot cone behind you, and you gain a +2 to your AC and saving throws."
+       },
+       {
+        "name": "Destructive Shielding",
+        "lvl": 15,
+        "text": "When you hit an enemy with an attack using a shield, you may use up to 3 ki points to do an extra 1d8 damage, plus 1d8 per ki point used after the 1st. Additionally, when you land a critical hit on an enemy, you may make a single extra attack as part of that attack action."
+       }
+      ]
+     }
+    },
+    {
+     "index": 361,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FULMINIS_SOUL",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FULMINIS_SOUL",
+      "name": "Fulminis Soul",
+      "parentClass": "Barbarian",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Cultivators of this technique have chosen the path of channeled lightning. Able to flicker to and fro, these cultivators manipulate and embody the deadlier qualities of the bolts they frequently employ.",
+      "features": [
+       {
+        "name": "Lightning Strikes",
+        "lvl": 3,
+        "text": "When you successfully hit an enemy, and your previous attack was successful, you gain a spark. You can have a maximum of {{proficiency}} sparks, losing all sparks gained beyond this number. You lose all sparks when you spend a minute without gaining or losing any sparks.\r\n\t\t\tWhen an ability requires you to spend ki points, you may instead spend a spark instead of 1 ki point. If an ability’s ki cost exceeds the number of sparks, you must pay the remaining value in ki. Additionally, you may use your ki points or sparks for the following abilities:\r\n\t\t\tOnce per turn, you may spend 1 ki point and 10 feet of your movement to teleport 10 feet without using an action.\r\n\t\t\tYou may spend 1 ki point to increase your attack range by 5 feet until the end of your next turn, to a maximum of 10 feet."
+       },
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "Conductive",
+        "lvl": 7,
+        "text": "Once per turn, while in internal stance, when you land a consecutive hit and have already gained sparks this turn, you gain 2 sparks instead of one.\r\n\t\t\tAdditionally, when you gain a spark, you may immediately spend it to deal 1d4 lightning damage, heal 1d4 hit points, and gain an extra 5 feet of movement until the start of your next turn. This movement gain can stack."
+       },
+       {
+        "name": "Fulminant",
+        "lvl": 11,
+        "text": "While in external stance you may make an attack as a bonus action, and when you spend ki or sparks to teleport, you may deal 2d4 lightning damage as part of that teleport to enemies within 10 feet of your destination."
+       },
+       {
+        "name": "Return Stroke",
+        "lvl": 15,
+        "text": "When you start your turn in external stance, with 4 or more sparks, you may spend 2 sparks to make an additional attack as part of the attack action. You may continue to pay and attack within the same turn, as long as you have 2 or more sparks."
+       }
+      ]
+     }
+    },
+    {
+     "index": 367,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_IAIJUTSU",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_IAIJUTSU",
+      "name": "Iaijustsu",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "A master of the Iaijutsu technique spends their training time drawing and sheathing their weapon. These cultivators are able to instantly draw their weapons to deliver punishing attacks or devastating counterattacks. A truly focused Iaijutsu user can become a wall of blades, cutting down any and all attacks.",
+      "features": [
+       {
+        "name": "Flash Draw",
+        "lvl": 3,
+        "text": "While assuming either of your stances you may draw and sheathe one weapon as part of any and every attack you make. This weapon must deal slashing damage, and cannot have the heavy property. Enemies can also provoke opportunity attacks from you even if you haven't drawn this weapon."
+       },
+       {
+        "name": "Iai Dice",
+        "lvl": 3,
+        "text": "Your Iai Dice are {{iai:die:count}}d{{iai:dice}}"
+       },
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "Iai-Goshi",
+        "lvl": 7,
+        "text": "Twice per short rest you may, as an action, make a single melee attack roll against every enemy within your reach."
+       },
+       {
+        "name": "Tachi-Ai",
+        "lvl": 11,
+        "text": "While in internal stance, enemies provoke opportunity attacks when they would leave any square in your reach.\r\n\t\t\tAdditionally, you add your Iai die to your weapon damage rolls for attacks made as reactions, and while in external stance you would instead add your Iai die twice."
+       },
+       {
+        "name": "Kennokabe",
+        "lvl": 15,
+        "text": "You may spend 1 ki point to gain and take a reaction anytime one would be triggered. You may do this {{intelligence:modifier}} times per long rest.\r\n\t\t\tAdditionally, when you are about to take damage from a spell, melee, or ranged attack roll, you may make a weapon attack as a reaction. If you are in external stance, this attack is always made at disadvantage. If you roll higher than the attack roll you may roll your weapon damage adding your Iai dice, and subtract that from the damage you would take. If the damage is negated, you can redirect the attack back to its source, forcing your attacker to target itself with its attack using your attack roll."
+       }
+      ]
+     }
+    },
+    {
+     "index": 374,
+     "id": "ID_RDDT_ARCHETYPE_WAY_OF_WRATH",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_WAY_OF_WRATH",
+      "name": "Way of Wrath",
+      "parentClass": "Barbarian",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Monks of the way of Wrath are often shunned from traditional monasteries, the way of wrath is similar to the bloodlust of a barbarians rage, letting your hatred and rage fill yourself, loosing control to it and allowing your connection to the life force of everything, ki, power extraordinary abilities.",
+      "features": [
+       {
+        "name": "Wrathful Trance",
+        "lvl": 3,
+        "text": "When you choose this tradition you gain the ability to give in to the hate and enter a state of mind called a wrathful trance. The trance lasts up to 2 minutes, it ends if you are incapacitated or when you choose to end it. For one attack per turn you can add {{level:monk:half:up}} to the attack roll and damage dice."
+       },
+       {
+        "name": "Will Breaker",
+        "lvl": 7,
+        "text": "Whilst in a Wrathful trance you can spend two ki points to cast the fear spell without offering any components\n\t\t\t Additionally you gain double your proficiency bonus to intimidation checks"
+       },
+       {
+        "name": "Invigorating Wrath",
+        "lvl": 11,
+        "text": "At 11th level when you deal damage using at attack whilst in a Wrathful Trance you recover 1d4 hit point every time you deal damage."
+       },
+       {
+        "name": "Raging Demon",
+        "lvl": 17,
+        "text": "At 17th level you can choose to end your Wrathful Trance early by expending all hatred into a single attack. You can spend a number of ki points to enhance the final attack. For each ki point you spend you deal another 1d10 + {{martial arts:damage}} for this final attack. For each round before the maximum of 20 you end the trance you deal an additional 1d8 damage. You can't use the Wrathful Trance feature after this until you have completed a short or long rest where you spend at least one hour re-building the rage inside."
+       }
+      ]
+     }
+    },
+    {
+     "index": 414,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FOUR_WINDS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_FOUR_WINDS",
+      "name": "Four Winds",
+      "parentClass": "Fighter",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Masters of this technique manipulate the four winds to devastate and control the field around them. They're often some of the fastest fighters on the battlefield, with practitioners frequently augmenting themselves and the area around them using these winds generated or controlled by ki.",
+      "features": [
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "North Wind",
+        "lvl": 7,
+        "text": "As a reaction, whenever an enemy ends their turn, you may take an extra turn. During this turn, your movement does not provoke attacks of opportunity, and your movement speed is doubled. \r\n\t\t\tAdditionally, a warding breeze guards you, blowing away any mist or gases such as Stinking Cloud or Fog Cloud."
+       },
+       {
+        "name": "South Wind",
+        "lvl": 11,
+        "text": "You gain a fly and hover speed equal to your movement speed when in internal stance."
+       },
+       {
+        "name": "East Winds",
+        "lvl": 15,
+        "text": "You may spend 5 ki points to cast Whirlwind. You may spend an additional 2 ki points to become immune to the effects of the spell."
+       }
+      ]
+     }
+    },
+    {
+     "index": 432,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_DARK_THRALLS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_DARK_THRALLS",
+      "name": "Dark Thralls",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "The Dark Thralls technique was created by a cultivator who used the ki in her body to control the shadows of others. Her prowess was such that affected enemies often found themselves savaged by their own shades. Users of this technique fit well into support and offensive roles, using controlled shadows as effectively as any weapon.",
+      "features": [
+       {
+        "name": "Subjugate",
+        "lvl": 3,
+        "text": "As an action, you may mark one ally or one enemy for one minute. Enemies, and unwilling allies, must make a Dexterity saving throw or become marked for the duration. You may mark one ally and one enemy total without spending ki. You can mark additional creatures by spending 1 ki point when you would take the action to do so."
+       },
+       {
+        "name": "Stances",
+        "lvl": 3,
+        "text": "You can choose the external or internal stance before you roll for initiative, unless surprised. Otherwise, entering or switching between stances is a bonus action. You are unable to use stances while you are incapacitated."
+       },
+       {
+        "name": "Umbral Slide",
+        "lvl": 7,
+        "text": "As part of your movement, you may move up to your movement speed as a shadow on a surface. You may move horizontally or vertically, but if your movement ends on a wall or a ceiling then you fall to the ground. This movement does not provoke opportunity attacks.\r\n\t\t\tIn bright light you move at half speed; in dim light or darkness you gain 10 feet of additional movement as a shadow."
+       },
+       {
+        "name": "Eclipse",
+        "lvl": 7,
+        "text": "You can spend 1 ki point to use the hide action as a bonus action. If you have a marked ally in your aura you can hide without cover."
+       },
+       {
+        "name": "Shade Mastery",
+        "lvl": 11,
+        "text": "As an action, you can spend 2 ki points and cause a marked enemy in your aura to make a Wisdom saving throw. On a failure they have their shadow torn into and are dealt 4d6 necrotic damage or half of that on a successful save. This damage can not be resisted and you can only use this ability on the same creature once per day.\r\n\t\t\tAdditionally, you may mark creatures as you attack. You can choose to have these attacks deal no damage."
+       },
+       {
+        "name": "Swarm",
+        "lvl": 15,
+        "text": "When you would use your Shade Mastery feature, that creature instead takes 4d6 necrotic damage on a failed save per marked creature within your aura."
+       }
+      ]
+     }
+    },
+    {
+     "index": 444,
+     "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_PAWN",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_PAWN",
+      "name": "Order of the Pawn",
+      "parentClass": "Warlock",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "While often seen as the weakest of orders, Pawns make their impact through their sheer number. A Pawn focuses less on new techniques, and more on perfecting their existing ones.",
+      "features": [
+       {
+        "name": "Strength in Numbers",
+        "lvl": 3,
+        "text": "Starting when you choose this order at 3rd level, you gain an upper hand when fighting alongside your allies. You gain advantage on attack rolls against a creature if at least one of your allies is within 5 feet of the creature and not incapacitated."
+       },
+       {
+        "name": "Additional Arts",
+        "lvl": 3,
+        "text": "At 3rd level, you learn 2 additional arcane arts of your choice. You learn 1 more at 7th level, then again at 10th, and 15th level."
+       },
+       {
+        "name": "En Passant",
+        "lvl": 7,
+        "text": "Starting at 7th level, whenever you hit a creature with an opportunity attack, you can attack twice, rather than only once."
+       },
+       {
+        "name": "Additional Fighting Style",
+        "lvl": 10,
+        "text": "At 10th level, you learn one fighting style option of your choice from the Fighter class."
+       },
+       {
+        "name": "Fighting Edge",
+        "lvl": 15,
+        "text": "At 15th level, whenever you take the Attack action and have advantage on one of those attacks, you can make one additional attack as a bonus action."
+       },
+       {
+        "name": "Proud Promotion",
+        "lvl": 18,
+        "text": "Starting at 18th level, you learn 2 additional arcane arts of your choice. When choosing these arcane arts, you can ignore all prerequisites, including order requirements."
+       }
+      ]
+     }
+    },
+    {
+     "index": 445,
+     "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_QUEEN",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_QUEEN",
+      "name": "Order of the Queen",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Queens make fearsome opponents. Focusing heavily on mobility, a Queen acts fast, and with force. Queens make use of their second spellbound blade to cut through the enemy line, letting no one escape.",
+      "features": [
+       {
+        "name": "Spellbound Sidearm",
+        "lvl": 3,
+        "text": "Starting when you choose this order at 3rd level, you can assign a second spellbound blade, gaining the same benefits as your first. You may recall or dismiss both spellbound blades as the same bonus action. All the rules for two-weapon fighting apply as normal."
+       },
+       {
+        "name": "Crown Privilege",
+        "lvl": 3,
+        "text": "At 3rd level, when you take the Attack action on your turn, you can spend 1 mana point to gain advantage on attack rolls until the end of that turn."
+       },
+       {
+        "name": "Arcane Agility",
+        "lvl": 7,
+        "text": "Your speed increases by 10 feet while you aren’t wearing heavy armor. Additionally, you gain a +{{intelligence:modifier}} to your initiative"
+       },
+       {
+        "name": "Empowered Initiative",
+        "lvl": 10,
+        "text": "Starting at 10th level, you can give yourself an edge when a battle begins. At the start of your first turn of each combat, your walking speed increases by 10 feet, which lasts until the end of that turn. If you take the Attack action on that turn, you deal an additional 2d6 force damage on the first attack."
+       },
+       {
+        "name": "Moving Target",
+        "lvl": 15,
+        "text": "At 15th level, you gain the ability to pass between the planes in a blink of an eye. When you use the Attack action, you can teleport up to 10 feet before the first attack to an unoccupied space you can see. If you use this feature, the next attack made against you has disadvantage."
+       },
+       {
+        "name": "Killer Queen",
+        "lvl": 18,
+        "text": "Starting at 18th level, your time on the battlefield has heightened your natural abilities. Your weapon attacks score a critical hit on a roll of 19 or 20. Additionally, when you move on your turn in combat, you can spend 2 mana points to double your speed until the end of the turn."
+       }
+      ]
+     }
+    },
+    {
+     "index": 446,
+     "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_ROOK",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_ROOK",
+      "name": "Order of the Rook",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Rooks are the strong backbone of the battlefield. Their arcane armor makes them a nearly unkillable foe, and an unstoppable force. While other orders might focus on dealing damage, Rooks focus on soaking it up, staying alive to fight more.",
+      "features": [
+       {
+        "name": "Bonus Proficiency",
+        "lvl": 3,
+        "text": "When you choose this order at 3rd level, you gain proficiency in heavy armor."
+       },
+       {
+        "name": "Spellbound Shell",
+        "lvl": 3,
+        "text": "Starting when you choose this order at 3rd level, you can imbue a set of armor with magical qualities similar to that of your spellbound blade. You may recall or dismiss both your spellbound blade and your spellbound shell as the same bonus action."
+       },
+       {
+        "name": "Titan's Vim",
+        "lvl": 3,
+        "text": "At 3rd level, when you are hit by an attack while you are wearing your spellbound shell, you can use your reaction and spend 1 mana point to gain a bonus +{{intelligence:modifier}} AC until the start of your next turn, possibly causing the attack to miss."
+       },
+       {
+        "name": "Magical Might",
+        "lvl": 7,
+        "text": "Starting at 7th level, you have advantage on Strength and Constitution saving throws while wearing your spellbound shell."
+       },
+       {
+        "name": "Arcane Armour",
+        "lvl": 10,
+        "text": "Starting at 10th level, you can summon a powerful outer layer to strengthen your armor. As a bonus action you create this armor, which appears as a spectral layer above your spellbound shell. You gain {{arcanearmour:hp}} temporary hit points equal, and a bonus {{intelligence:modifier}} to your AC. For every 5 damage done to this armor, your AC decreases by 1, until both are reduced to 0. You can use this ability twice, and you regain all uses of it after a long rest."
+       },
+       {
+        "name": "Hardened Shell",
+        "lvl": 15,
+        "text": "At 15th level, your spellbound shell makes you more difficult to kill. Whenever you take damage, other than psychic damage, you can reduce it by 2."
+       },
+       {
+        "name": "Castle's Strength",
+        "lvl": 17,
+        "text": "Starting at 18th level, you gain the ability to bolster your spellbound shell. On your turn, you can spend 2 mana points as a bonus action to reinforce your spellbound shell with arcane energy. While reinforced, you have resistance to all damage except psychic damage. This effect lasts for 1 minute. It ends early if you are knocked unconscious."
+       }
+      ]
+     }
+    },
+    {
+     "index": 447,
+     "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_KNIGHT",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_KNIGHT",
+      "name": "Order of the Knight",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Noble and strong, Knights bring a strong balance to the battlefield. Armed with their spellbound shield, a Knight focuses on both defending themselves and their comrades and returning damage to their foes.",
+      "features": [
+       {
+        "name": "Spellbound Shield",
+        "lvl": 3,
+        "text": "Starting when you choose this order at 3rd level, you can imbue a shield with magical qualities similar to that of your spellbound blade. You may recall or dismiss both your spellbound blade and your spellbound shield as the same bonus action."
+       },
+       {
+        "name": "Knight's Parry",
+        "lvl": 3,
+        "text": "At 3rd level, when a creature within 5 feet of you hits you with a melee attack while you are wielding your spellbound shield, you can use your reaction and spend 1 mana point to attempt a parry. When you do so, the damage you take from the attack is reduced by 1d10 + {{level:arcane armsman}}. If you reduce the damage below 0, the attacking creature takes damage of the same type equal to the difference."
+       },
+       {
+        "name": "Heroic Defense",
+        "lvl": 7,
+        "text": "Starting at 7th level, when a creature hits you with an attack while you’re wielding your spellbound shield, you gain a +2 bonus to AC against all subsequent attacks made by that creature for the rest of the turn."
+       },
+       {
+        "name": "Retaliatory Shield",
+        "lvl": 10,
+        "text": "Starting at 10th level, you can project a magical buffer onto your spellbound shield. As a bonus action, you conjure this barrier, which lasts for 10 minutes. Once per turn when a creature within 5 feet of you hits you with a melee attack, the barrier bursts back, dealing {{intelligence:modifier}} force damage. You can use this ability twice, and you regain all uses of it after a long rest."
+       },
+       {
+        "name": "Invigorating Counter",
+        "lvl": 15,
+        "text": "At 15th level, when a creature misses you with a spell attack or you succeed on a spell’s saving throw, you can use your reaction to absorb some of the spell’s power. You gain a bonus to damage rolls made with your spellbound blade equal to the level of the spell cast (minimum of 1) until the end of your next turn."
+       },
+       {
+        "name": "Runic Redirection",
+        "lvl": 17,
+        "text": "Starting at 18th level, whenever a creature within 60 feet of you casts a spell or makes an attack that would affect you, you can use your reaction and spend 2 mana points in an attempt to deflect it with your spellbound shield. The creature must make an Intelligence saving throw against your arcane art save DC. On a failed save, you can redirect the attack or spell to another location within its range."
+       }
+      ]
+     }
+    },
+    {
+     "index": 448,
+     "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_BISHOP",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_ORDER_OF_THE_BISHOP",
+      "name": "Order of the Bishop",
+      "parentClass": "Wizard",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Bishops combine the arcane fighting of the arcane armsman with traditional spellcasting of the wizard. Their versatility on the battlefield make them an irreplaceable addition to any adventuring party.",
+      "features": [
+       {
+        "name": "Arcane Adept",
+        "lvl": 3,
+        "text": "Starting when you choose this order at 3rd level, when you attack with your spellbound blade, you can use your Intelligence modifier, instead of Strength or Dexterity modifier, for the attack and damage rolls. Additionally, your mana pool increases by {{intelligence:modifier}}."
+       },
+       {
+        "name": "Diverse Arsenal",
+        "lvl": 3,
+        "text": "At 3rd level, you can learn two cantrips and two first level spells from the wizard spell list. You can cast these spells by spending 1 mana point per spell level. You learn two additional spells at 5th, 9th, 13th, and 17th level. The level of the spells you can learn is {{bishop:level}}, which is also the maximum level you can cast your spells at. You can use your spellbound blade as a focus for casting these spells."
+       },
+       {
+        "name": "Protective Boundary",
+        "lvl": 7,
+        "text": "Starting at 7th level, you project a magical aura that shields your allies from arcane attacks. You and friendly creatures within 10 feet of you have resistance to damage from spells. Additionally, when you use your Arcane Exchange feature to heal, you can target one additional creature within 10 feet of you to regain the same amount of health."
+       },
+       {
+        "name": "Empowering Aid",
+        "lvl": 10,
+        "text": "Starting at 10th level, you can spend 1 mana point to empower one of your allies. As a bonus action, you can choose a willing creature within 10 feet of you. Once within the next 10 minutes, that creature can use an arcane art of your choice, using your level and mana ability. Once the creature uses the arcane art, it loses this benefit. A creature can only possess one of your arcane arts at a time."
+       },
+       {
+        "name": "Astral Conduit",
+        "lvl": 15,
+        "text": "At 15th level, you learn to channel your magic through the weave itself. When you cast a spell with the range of touch or take the Attack action and use an arcane art, you can spend a bonus action to target a creature up to 60 feet away. If you attack in this way, your weapon does not deal any damage, you only deal the arcane art’s damage."
+       },
+       {
+        "name": "Mystic Medium",
+        "lvl": 17,
+        "text": "At 18th level, whenever you score a critical hit or reduce a creature to 0 hit points with an arcane art or spell, you regain 1 mana point. Additionally, you learn one 6th level spell from the wizard spell list."
+       }
+      ]
+     }
+    },
+    {
+     "index": 469,
+     "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_KI_CASTER",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_CULTIVATOR_KI_CASTER",
+      "name": "Ki Caster",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Ki casting users are most known for their inexhaustible ammunition, ranged, and close quarters combat prowess. Another notable feature is their Ki Construct technique. Arrows made from their ambient auras that host a slew of versatile abilities. These constructs leave the cultivator with the ability to be adaptable to many situations.",
+      "features": [
+       {
+        "name": "Aura Cast",
+        "lvl": 3,
+        "text": "As a part of each of your attacks, you may summon an arrow or bolt to attack with. This ammunition is magical for the purposes of overcoming resistances and deals 2d{{auracast:die}} force damage. This ammunition requires a ranged 2-handed weapon to shoot. It dematerialises upon hitting or missing a target, and making one when another exists causes the older one to disappear, unless stated otherwise.\r\n\t\t\tAdditionally, when you ready an attack, the ammunition does an extra 1d10 damage. It is lost if it is not shot by the end of your next turn, and the extra damage is wasted."
+       },
+       {
+        "name": "Constructs",
+        "lvl": 3,
+        "text": "When you make a ranged attack roll against an enemy using your aura cast feature, you may infuse your attack with additional spiritual energy. You gain additional abilities called Constructs, which may be applied to ranged attacks.\r\n\t\t\tOnce a turn, when you make a ranged attack roll against an enemy, you may spend up to {{construct:amount}} ki point to infuse the attack with up to {{construct:amount}} constructs."
+       },
+       {
+        "name": "Point-Blank Shot",
+        "lvl": 7,
+        "text": "Once per short rest, as an action, you may make a ranged attack roll with a range of 5 feet. On a hit, the attack is considered a critical hit. This critical does not double the damage from Constructs."
+       },
+       {
+        "name": "Sharp Shooting",
+        "lvl": 11,
+        "text": "Whenever you would roll damage for a summoned arrow, you may add {{intelligence:modifier}} to that roll. If you do so while attacking without using a construct, you regain 1 ki point on a d20 roll of 10 or higher. This additional damage is doubled on a critical hit."
+       },
+       {
+        "name": "Suppressing Fire",
+        "lvl": 15,
+        "text": "As a reaction, when an enemy within your weapon's first range casts a spell, you may make a ranged attack roll against them. This attack cannot be made at advantage. If the attack hits, you do no damage, but the enemy must make a concentration save as if it were concentrating on a spell with a DC equal to your cultivator save DC. On a fail, the spell fails, and the slot is wasted."
+       }
+      ]
+     }
+    },
+    {
+     "index": 484,
+     "id": "ID_RDDT_ARCHETYPE_RETIARIUS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_RETIARIUS",
+      "name": "Retiarius",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "The Retiarius are combatants that seek to emulate fisherfolk in garb and gear. Fighting with nets and tridents, they often represent the common folk in arena games. They are favorites of the lower class, who love to see Retiarius overcome a heavily armed and armored combatants using equipment they might have in their own homes.",
+      "features": [
+       {
+        "name": "Netcaster",
+        "lvl": 3,
+        "text": "You have specialized training in utilizing nets in and out of combat. Starting at 3rd level when you choose this martial role, given access to sufficient fibrous material, you can repair a damaged net with 1hr of downtime, or create one during a long rest.\r\n\t\t\t\tIn addition, the range for a thrown net for you is 10/30 instead of the normal 5/15, and the base escape DC is 12 instead of 10. You can also add your Strength modifier to attack rolls made with your net, rather than Dexterity, and can attack a creature within melee range without disadvantage."
+       },
+       {
+        "name": "Ensnaring Fighter",
+        "lvl": 7,
+        "text": "Starting at 7th level, you are particularly adept at combating ensnared opponents. Whenever you restrain a creature within 5ft of you with your net, or start your turn within 5ft of a restrained creature, you can use your bonus action to make a weapon attack against that creature."
+       },
+       {
+        "name": "Weighted Net",
+        "lvl": 10,
+        "text": "Starting at 10th level, you have learned how to make your nets particularly heavy. Given access to adequate materials and an hour of downtime, you can enlarge and weight a net to make it a more effective weapon. You can now restrain any creature that is Huge or smaller, and the escape DC of your net is increased to 15. In addition, whenever your net hits a creature, it deals 1d6 + {{strength:modifier}} bludgeoning damage to it."
+       },
+       {
+        "name": "Tripping Toss",
+        "lvl": 15,
+        "text": "Starting at 15th level, whenever a creature within 10ft of you moves at least 1ft, you can use your reaction to toss your net at their feet. The targeted creature then makes a Dexterity saving throw against your Flourish DC, and their speed goes to 0 and they fall prone on a failure. A creature that falls this way becomes restrained by your net.\r\n\t\t\t\tIf they succeed the saving throw, your net remains on the ground where you threw it until you retrieve it. The 5ft square area that your net occupies is considered difficult terrain, and any creature that attempts to cross over it must also make the Dexterity saving throw or fall prone and be restrained."
+       }
+      ]
+     }
+    },
+    {
+     "index": 485,
+     "id": "ID_RDDT_ARCHETYPE_DIMACHAERUS",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_DIMACHAERUS",
+      "name": "Dimachaerus",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Deadly dual-wielding warriors, Dimachaeri are known for their artful and intimidating sword work as they dance through a battlefield armed with a blade in each hand. Their showy combat displays and ability to take on multiple enemies at once make them crowd favorites.",
+      "features": [
+       {
+        "name": "Doubly Armed",
+        "lvl": 3,
+        "text": "Starting at 3rd level when you choose this martial role, you are an expert at fighting with a weapon in each hand. You can use two-weapon fighting even when the one-handed weapons you’re wielding aren’t light, as long as they aren't heavy, and you can draw or stow two one-handed weapons when you would normally be able to draw or stow only one."
+       },
+       {
+        "name": "Dextrous Parries",
+        "lvl": 7,
+        "text": "Starting at 7th level, you gain a +1 bonus to AC so long as you’re wielding a separate melee weapon in each hand. In addition, whenever you are wielding separate melee weapons in each hand and another creature hits you with a melee attack, you can use your reaction to add your proficiency bonus to your AC for that attack, potentially causing the attack to miss you."
+       },
+       {
+        "name": "Vicious Bladework",
+        "lvl": 10,
+        "text": "Starting at level 10, you are just as deadly with your off-hand attacks as you are with your primary weapon. Whenever you engage in Two-Weapon Fighting, you may add your ability modifier to the damage of the attacks you make using your bonus action."
+       },
+       {
+        "name": "Whirling Strikes",
+        "lvl": 15,
+        "text": "Starting at 15th level, whenever you use your bonus action to engage in Two-Weapon Fighting, you can make two attacks using your bonus action instead of one. These two attacks must be made with two different melee weapons."
+       }
+      ]
+     }
+    },
+    {
+     "index": 486,
+     "id": "ID_RDDT_ARCHETYPE_SECUTOR",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_SECUTOR",
+      "name": "Secutor",
+      "parentClass": "Unknown",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Heavily armed and armored, the Secutor is often pitted against other gladiators as an insurmountable obstacle for them to overcome. They are best at patiently waiting for their enemies to tire and then lashing out for a finishing blow. Though they are often framed as the enemy in gladiatorial combat, many still adore them and get a thrill from seeing them defeat an upstart or overconfident combatant.",
+      "features": [
+       {
+        "name": "Heavily Armoured",
+        "lvl": 3,
+        "text": "Starting at level 3 when you choose this martial role, you are adept at fighting in armor. You gain proficiency in heavy armor."
+       },
+       {
+        "name": "Masterful Shieldwork",
+        "lvl": 7,
+        "text": "Starting at level 7, you have become a very skilled defender with a shield. As long as you are holding a shield, you gain an additional +1 bonus to AC."
+       },
+       {
+        "name": "Staunch Defense",
+        "lvl": 10,
+        "text": "Starting at level 10, if an effect would cause you to make a Dexterity saving throw, you may choose to make a Strength saving throw instead."
+       },
+       {
+        "name": "Impassable Defender",
+        "lvl": 15,
+        "text": "Starting at level 15, your defensive capabilities are unmatched and allow you to stop enemies in their tracks. Whenever an enemy moves at least 1ft within 5ft of you, you can use your reaction to make a melee weapon attack against that creature. If your attack hits, the creature’s speed is reduced to 0 until its next turn.\r\n\t\t\t\tIn addition, you gain a +1 bonus to your AC when you are wearing Heavy Armor."
+       }
+      ]
+     }
+    },
+    {
+     "index": 487,
+     "id": "ID_RDDT_ARCHETYPE_THRAEX",
+     "item": {
+      "id": "ID_RDDT_ARCHETYPE_THRAEX",
+      "name": "Thraex",
+      "parentClass": "Fighter",
+      "source": "Reddit : Unearthed Arcana",
+      "summary": "Versatile fighters and everymen, Thraex tend to be painted as the heroes of arena competitions. Their varied skills and adaptability make them easy to root for, and their displays of inventive fighting in the arena make them crowd favorites.",
+      "features": [
+       {
+        "name": "Additional Flourish",
+        "lvl": 3,
+        "text": "When you choose this martial role at 3rd level, your careful examination of your enemies has allowed you to understand them better. You may choose an additional Flourish, ignoring subclass prerequisites. You learn another additional Flourish with the same restrictions at 7th and 15th level. These Flourishes do not count toward your Flourishes Known."
+       },
+       {
+        "name": "Cunning Adaptability",
+        "lvl": 7,
+        "text": "You have an unmatched ability to adapt to the fight around you. Starting at level 7, you can ignore difficult terrain when you take the Move action during combat. In addition, yif your DM is using the optional flanking rules, cannot be flanked in combat."
+       },
+       {
+        "name": "Adaptive Expertise",
+        "lvl": 10,
+        "text": "At level 10, you have gained the ability to focus in on those talents that would most benefit you in a given situation. Whenever you complete a long rest, choose one of your skill Proficiencies. Until your next long rest, your Proficiency Bonus is doubled for any ability check you make that uses the chosen Proficiency."
+       },
+       {
+        "name": "Masterful Bladework",
+        "lvl": 15,
+        "text": "At Level 15, whenever you use a Flourish when you take the Attack action, you can use your bonus action to apply a second flourish to that attack."
+       }
+      ]
+     }
+    }
+   ]
+  },
+  "CUSTOM_CLASSES": {
+   "kept": 30,
+   "dropped": 0,
+   "droppedItems": []
+  },
+  "CUSTOM_FEATS": {
+   "kept": 206,
+   "dropped": 0,
+   "droppedItems": []
+  },
+  "CUSTOM_RACES": {
+   "kept": 101,
+   "dropped": 0,
+   "droppedItems": []
+  },
+  "CUSTOM_BACKGROUNDS": {
+   "kept": 104,
+   "dropped": 0,
+   "droppedItems": []
+  },
+  "CUSTOM_SPELLS": {
+   "kept": 933,
+   "dropped": 1,
+   "droppedItems": [
+    {
+     "index": 282,
+     "id": "id-wiki-summon-weapon-lesser",
+     "item": {
+      "id": "id-wiki-summon-weapon-lesser",
+      "name": "Summon Weapon, Lesser",
+      "level": 0,
+      "school": "—",
+      "time": "1 action",
+      "range": "—",
+      "duration": "—",
+      "components": "—",
+      "description": "When you cast this spell, you create a weapon or object (under 20 gold and not consumable eg acid, food etc.). The weapon or object lasts the spells duration and then disappears. You cannot create magical weapons or objects with this spell.",
+      "classes": [],
+      "source": "Reddit : Unearthed Arcana"
+     }
+    }
+   ]
+  },
+  "CUSTOM_ITEMS": {
+   "kept": 1582,
+   "dropped": 4,
+   "droppedItems": [
+    {
+     "index": 389,
+     "id": "id-tomt-magic-item-tattoo-snakebitten-tattoo",
+     "item": {
+      "id": "id-tomt-magic-item-tattoo-snakebitten-tattoo",
+      "name": "Stampeding Tattoo",
+      "category": "magic",
+      "notes": "Produced by a special needle, this magic tattoo represents a double-headed serpent.\nWhile this tattoo is applied on your skin, when you hit a creature with a melee attack for the first time on your turn, an inky snake shoots out from your arm and attempts to bite your target. The creature must succeed a DC 13 Dexterity saving throw, or take a 1d4 piercing damage.\nIn addition, the snake latches onto any creature that fails this Dexterity saving throw, and remains latched on until the creature is more than 10 feet away from you. While the snake is latched on, it can’t shoot out to bite another target.\nA creature on whom the snake is latched must make a DC 13 Constitution saving throw at the end of each of its turns, taking 1d6 poison damage on a failed save, or half as much damage on a succe",
+      "source": "Tome of Mystical Tattoos",
+      "magic": true,
+      "cost": "",
+      "weight": 0
+     }
+    },
+    {
+     "index": 1122,
+     "id": "id-tgsb-magic-item-djinn-and-tonic",
+     "item": {
+      "id": "id-tgsb-magic-item-djinn-and-tonic",
+      "name": "Djinni and Tonic",
+      "category": "magic",
+      "notes": "This alcoholic beverage is magical in nature and therefore effects people twice as much as other beverages this rare version tastes better, it tastes smooth and bubbly with notes of juniper, elderberries, lavender and peach. Once drunk you gain a gaseous form. You become incorporeal, able to move through non magical difficult terrain as if it were normal, you can pass through very thin walls additionally non magical attacks pass through you for half an hour.",
+      "source": "Reddit : Griffon's Saddlebag",
+      "magic": true,
+      "cost": "",
+      "weight": 0
+     }
+    },
+    {
+     "index": 1505,
+     "id": "id-gfp-cofsa-magic-item-wondrous-item-cimbalom-of-dazd",
+     "item": {
+      "id": "id-gfp-cofsa-magic-item-wondrous-item-cimbalom-of-dazd",
+      "name": "Kaba Gaida of Nevihta",
+      "category": "magic",
+      "notes": "This bagpipe-like instrument was made using the bones and organs of a blue dragon. When played by someone with proficiency in a woodwind instrument, it enhances their spellcasting. While playing the kaba gaida, spells you cast that deal lightning or thunder damage are cast as though using a spell slot of one level higher. Additionally, you can cast gust of wind at will without expending a spell slot. Charisma is your spellcasting ability for this spell.",
+      "source": "The Compendium of Forgotten Secrets",
+      "magic": true,
+      "cost": "",
+      "weight": 0
+     }
+    },
+    {
+     "index": 1509,
+     "id": "id-gfp-cofsa-magic-item-wondrous-item-ancient-heart-strength-two",
+     "item": {
+      "id": "id-gfp-cofsa-magic-item-wondrous-item-ancient-heart-strength-two",
+      "name": "Ancient Heart (Strength +3)",
+      "category": "magic",
+      "notes": "This is the heart of an elder being, pulsing with eldritch power and quivering with unnatural intent. You can consume it as an action. Roll a d6. You can increase one of your ability scores by a number of points equal to half the result (rounded down) and increase the maximum by the same amount. If you roll a 3, you die, your corpse is transformed into an unspeakable creature of CR 30 or greater, and you cannot be resurrected.",
+      "source": "The Compendium of Forgotten Secrets",
+      "magic": true,
+      "cost": "",
+      "weight": 0
+     }
+    }
+   ]
+  }
+ }
+}
