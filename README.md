@@ -145,7 +145,9 @@ three source apps hold, so it is deferred until Phases 0–2 ship.
 ## Status
 
 - [x] Integration analysis & roadmap (this README)
-- [ ] Phase 0 — data canonicalisation
+- [x] Phase 0 — data canonicalisation — canonical layer in `core/`, verified by
+  `core/tools/audit-data.mjs` (report: `core/DATA-AUDIT.md`); the 19-check
+  combat regression harness ports with the Phase 1 app shell
 - [ ] Phase 1 — feature unification
 - [ ] Phase 2 — Aurora-inspired UI
 - [ ] Phase 3 — sync backend (optional)
