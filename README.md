@@ -1,2 +1,151 @@
 # DSC-Universal-App
+
 A free Universal VTT created mainly for the Dark Sun Chronicles campaign setting.
+
+One static, offline-first web app that merges the three apps of the DSC family —
+the **Combat Tracker**, **DSCToolkt** (DM toolkit) and **DSCPlayer-Companion**
+(player sheets) — into a single experience with a DM/Player role switch.
+
+---
+
+## Why this repo exists
+
+The three sibling apps have drifted apart (duplicated data files, diverged
+custom content, three storage schemas) while sharing most of their DNA. A full
+integration analysis was performed on 2026-12-28; the working copy lives in
+the Combat Tracker workspace (`analysis/UNIFIED-APP-ANALYSIS.md`). Key findings:
+
+- Six core data files (`phb-data.js`, `bestiary-data.js`, `equipment-data.js`,
+  `class-tables-data.js`, `extensions.js`, `data/srd-5.2.1-pack.json`) are
+  **byte-identical** across all three apps.
+- `spells-data.js` differs by only **4 lines**; `custom-content-data.js`
+  (~3 MB each) has **structurally diverged** and needs a JSON-level union merge.
+- All three already speak a shared **`characterId` upsert protocol**, so
+  characters import/merge cleanly between them today.
+- The Combat Tracker already contains the **player-role plumbing**
+  (`?role=player`, VTT role, BroadcastChannel multi-window sync) — it is the
+  natural base for the universal app.
+- **DSCToolkt is the richest DM toolkit** (campaigns, full character sheets,
+  DIE forces/factions, Umbrarian, bestiary, session log).
+- **DSCPlayer-Companion** is a trimmed fork of DSCToolkt whose unique value is
+  the **sheet-lock** DM→player handoff UI.
+
+**Decision: Option B — one universal app** (Combat Tracker as the base), with
+all integration work happening **here**, leaving the three original repos
+untouched as reference/fallback.
+
+Source repos (reference only):
+
+- https://github.com/Cybermorf/Cybervlachos-s-Combat-Tracker
+- https://github.com/Cybermorf/DSCToolkt
+- https://github.com/Cybermorf/DSCPlayer-Companion
+
+---
+
+## UI design language — inspired by Aurora Builder
+
+The visual direction follows the desktop **Aurora Builder** (the D&D 5e
+character builder; community-continued as *Aurora Legacy*), analysed from its
+installed build (WPF + MahApps.Metro + FirstFloor ModernUI, v1.0.82, 2020).
+We adopt its **patterns and look**, not its code.
+
+What Aurora's UI does well, and how it maps to this app:
+
+| Aurora pattern (evidence) | Adoption in DSC-Universal-App |
+|---|---|
+| Custom **"Aurora Dark"** theme + accent brush system (MahApps `AccentBaseColor`/`AccentColor`/`HighlightBrush`/`IdealForeground` resources; extracted accent family **`#274546`** dark teal with `#CC/#99/#66` alpha variants) | Dark-first palette with a teal accent, defined once as CSS custom properties (`--accent`, `--accent-highlight`, `--accent-selection`); light mode optional later |
+| **Tile-based navigation hub** (FirstFloor ModernUI) + **command buttons** with Title + Description + Icon + rounded corners | Tile dashboard as the app home; icon-rich sidebar nav (Material Design icon set) |
+| **Expandable character panels** — `CharacterPanel{AbilityScores,Statistics,SavingThrows,Skills,QuickActions}Expanded` persisted settings | Character sheets as collapsible sections (Abilities / Stats / Saves / Skills / Quick Actions) with remembered expand/collapse state |
+| **Selection expander grids** (`SelectionExpanderGridRowSize`, optional column headers) | Compact expandable grids for class / subclass / feature / equipment choices |
+| **Quick search bar** (`QuickSearchBarEnabled`) | Global quick-search across spells, items, features, creatures |
+| **Card-based sheet output** — spell / item / feature / attack "cards" with per-type page-break control, fillable form mode, bold-suffix formatting | Sheet preview rendered as cards; print stylesheet + "fillable" toggle for handouts |
+| **Ability generation options** (method selector, base-score caps 3–30) | Roll / standard array / point-buy generator aligned with the existing CT & Toolkt logic |
+| **Source restrictions** (`DefaultSourceRestrictions`, apply-on-new-character) | Source-tag filtering for compendium content (extends the bestiary source filter to all catalogs) |
+| **Local content DB** (SQLite) + startup update/content checks | Maps to the existing IndexedDB compendium pattern; keep, add content-version stamp |
+| **Runtime expression evaluation** (DynamicExpresso) for custom content | The existing `FEAT_MECHANICS` / economy engine covers this; note as the pattern for homebrew formulas |
+| 1200×700 shell window default | Responsive layout baseline (desktop-first, tablet/mobile degrade) |
+
+References (Aurora ecosystem):
+- https://aurorabuilder.com/ (official site & documentation)
+- https://github.com/Netrinil/Aurora (Aurora Legacy — content support for the desktop app)
+- https://aurora-reborn.com/ (free offline 5e builder, Windows/Linux/Android)
+
+---
+
+## Roadmap
+
+### Phase 0 — Data canonicalisation (safety first)
+
+Goal: one canonical data layer, no drift, before any UI work.
+
+1. Hash-audit and dedupe the six identical data files into a `core/` folder.
+2. Merge `spells-data.js` (4-line divergence — take the Combat Tracker's
+   repaired version as base, re-apply any Toolkt-only entries).
+3. **Union-merge `custom-content-data.js`** as JSON with id/name-level dedup
+   (the one genuinely fiddly task — a text merge would lose homebrew).
+4. Promote Combat Tracker's extra modules into core: `feats-data.js`,
+   `srd-5.2.1-feats-data.js`, `class-features-data.js`, `vtt-data.js`,
+   `economy-fix.js`.
+5. Port the 19-check regression harness; add checks for the merged data.
+
+### Phase 1 — Feature unification (universal shell on the CT base)
+
+1. Bring the Combat Tracker codebase in as the starting tree.
+2. Port DSCToolkt sections as role-gated views: campaigns/session log/notes,
+   full character sheets, villains, bestiary management, DIE forces/factions,
+   Umbrarian tracking, compendium tools, CritterDB import tooling.
+3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
+   HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
+4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
+   `getVttRole()` mechanism into a first-class DM/Player toggle; player mode
+   hides DM-only sections.
+5. Storage migration: one-time importer from `darkSunChronicles_v1` (Toolkt)
+   and `darkSunChronicles_player_v1` (Companion) into a new `dsc_unified_v1`
+   key, mapping campaigns/characters by `characterId`; legacy keys kept as
+   untouched backups. Combat/map state nests under the campaign.
+6. Dedupe the dice roller (keep CT's), Open5e sync (CT's supersedes both),
+   VTT I/O (Foundry/Roll20 — already in CT and Toolkt), custom-content pack
+   I/O (CT's UI + Toolkt's `DSCToolkt-compendium-v2` format).
+7. Extend the regression suite to cover sheet mutation, role gating, and the
+   storage migration.
+
+### Phase 2 — Aurora-inspired UI overhaul
+
+1. Dark theme + teal accent system as CSS custom properties (per the table
+   above); consistent iconography.
+2. Tile-based home dashboard + icon sidebar navigation.
+3. Character sheets rebuilt as expandable panels with remembered state;
+   selection expander grids for choices.
+4. Global quick search across all catalogs.
+5. Card-based sheet preview with print/fillable-sheet output.
+6. Merge and modernise the three stylesheets (~200 KB total) into one theme
+   layer; responsive breakpoints (desktop-first).
+
+### Phase 3 (optional, separate decision) — Sync backend
+
+Only if the manual JSON export/import flow becomes the bottleneck: a small
+server (e.g. Cloudflare Worker + KV) for live character-sheet sync, shared
+combat state and sessions. Breaks the "pure static, no backend" property all
+three source apps hold, so it is deferred until Phases 0–2 ship.
+
+---
+
+## Ground rules
+
+- **Static & offline-first**: no build step required; vanilla JS; GitHub Pages
+  deploy. Any backend (Phase 3) is opt-in and separate.
+- **Conventional commits** (subject ≤ 72 chars); SRD 5.2.1 remains the
+  authoritative rules source.
+- **Licenses**: this repo's code is MIT (see `LICENSE`); bundled data keeps
+  its SRD / Open5e / CC-BY-4.0 attributions.
+- **Safety**: the three original repos stay untouched; this repo is where all
+  integration work happens. Old apps remain deployable as fallback until the
+  universal app passes its regression suite.
+
+## Status
+
+- [x] Integration analysis & roadmap (this README)
+- [ ] Phase 0 — data canonicalisation
+- [ ] Phase 1 — feature unification
+- [ ] Phase 2 — Aurora-inspired UI
+- [ ] Phase 3 — sync backend (optional)
