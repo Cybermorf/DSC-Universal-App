@@ -14770,6 +14770,7 @@ function escapeHtml(str) {
     try { wireVttRoomUi(); } catch (e) { console.warn('wireVttRoomUi', e); }
     try { applyPlayerShell(); } catch (e) { console.warn('applyPlayerShell', e); }
     try { applyMapPopoutMode(); } catch (e) {}
+    try { wireRoleToggle(); } catch (e) { console.warn('wireRoleToggle', e); }
     document.getElementById('combat-map-popout-btn')?.addEventListener('click', () => openMapPopout());
     document.getElementById('map-popout-btn')?.addEventListener('click', () => openMapPopout());
     loadUserCompendiumAsync().then(() => {
@@ -15742,12 +15743,26 @@ function escapeHtml(str) {
       return 'dm';
     } catch (e) { return 'dm'; }
   }
+  // --- Unified app: persisted DM/Player role (Phase 1 foundation) ---
+  // URL ?role=player remains authoritative for VTT player clients. This app-level
+  // role lets one user switch the whole app between DM and Player views with no URL
+  // param. Stored in its own localStorage key, separate from VTT's per-tab
+  // sessionStorage, so the two never clobber each other.
+  const DSC_ROLE_KEY = 'dsc_unified_role';
+  function getAppRole() {
+    try { return localStorage.getItem(DSC_ROLE_KEY) === 'player' ? 'player' : 'dm'; }
+    catch (e) { return 'dm'; }
+  }
+  function setAppRole(role) {
+    try { localStorage.setItem(DSC_ROLE_KEY, role === 'player' ? 'player' : 'dm'); } catch (e) {}
+  }
   function isPlayerRole() {
     try {
       if (typeof getVttRole === 'function' && getVttRole() === 'player') return true;
       if (/[?&]role=player(?:&|$)/i.test(String(location.search || ''))) return true;
       if (document.body && document.body.classList.contains('vtt-player')) return true;
       if (document.documentElement && document.documentElement.classList.contains('vtt-player')) return true;
+      if (getAppRole() === 'player') return true; // app-level DM/Player toggle
     } catch (e) {}
     return false;
   }
@@ -15765,6 +15780,49 @@ function escapeHtml(str) {
       if (role) sessionStorage.setItem('vtt_role', role);
       if (room) sessionStorage.setItem('vtt_room', String(room).toUpperCase());
     } catch (e) {}
+  }
+  // Wire the header DM/Player toggle. Reuses the existing vtt-player shell CSS and
+  // setView() so the toggle is fully reversible (CSS classes only — never strips DOM
+  // like applyPlayerShell does). One marker class (dsc-app-player) tells the CSS to
+  // re-show the header bar so the toggle stays reachable to switch back.
+  function wireRoleToggle() {
+    const btn = document.getElementById('role-toggle-btn');
+    if (!btn) return;
+    const label = document.getElementById('role-toggle-label');
+    function refreshLabel() {
+      const player = getAppRole() === 'player';
+      if (label) label.textContent = player ? 'Player' : 'DM';
+      const tip = player ? 'Switch to DM view' : 'Switch to Player view';
+      btn.setAttribute('aria-label', tip);
+      btn.setAttribute('title', tip);
+    }
+    function applyPlayerShellClass(on) {
+      const html = document.documentElement;
+      const body = document.body;
+      if (!html || !body) return;
+      if (on) {
+        html.classList.add('vtt-player');
+        body.classList.add('vtt-player');
+        body.classList.add('dsc-app-player');
+        // Force the map view — combat/tools are hidden by .vtt-player CSS.
+        try { if (typeof setView === 'function') setView('map'); } catch (e) {}
+      } else {
+        html.classList.remove('vtt-player');
+        body.classList.remove('vtt-player');
+        body.classList.remove('dsc-app-player');
+        // Restore the combat view (DM's primary view).
+        try { if (typeof setView === 'function') setView('combat'); } catch (e) {}
+      }
+    }
+    // Sync the shell with the persisted role on load.
+    applyPlayerShellClass(getAppRole() === 'player');
+    refreshLabel();
+    btn.addEventListener('click', function () {
+      const next = getAppRole() === 'player' ? 'dm' : 'player';
+      setAppRole(next);
+      applyPlayerShellClass(next === 'player');
+      refreshLabel();
+    });
   }
   function generateRoomCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -17535,7 +17593,17 @@ function escapeHtml(str) {
   }
 
   function applyPlayerShell() {
-    if (!isPlayerRole()) return;
+    // Destructive chrome-stripping is ONLY for real VTT player clients (URL
+    // ?role=player, or the vtt-player class the popout head-script sets). The
+    // app-level DM/Player toggle must keep the full shell so the user can switch back.
+    try {
+      const q = new URLSearchParams(location.search);
+      const isVttPlayerClient =
+        String(q.get('role') || '').toLowerCase() === 'player' ||
+        (document.documentElement && document.documentElement.classList.contains('vtt-player')) ||
+        (document.body && document.body.classList.contains('vtt-player'));
+      if (!isVttPlayerClient) return;
+    } catch (e) { return; }
     document.body.classList.add('vtt-player');
     document.documentElement.classList.add('vtt-player');
     document.title = 'Battle Map (Player)' + (getVttRoomCode() ? ' · ' + getVttRoomCode() : '');
