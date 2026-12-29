@@ -2194,7 +2194,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'bestiary'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -14714,7 +14714,133 @@ const FEATURE_SECTION = {
 
 function renderUmbrarians() { /* stripped */ }
 
-  function renderBestiary() { /* full bestiary view stripped — picker still works */ }
+  function addBestiaryToCombat(b) {
+    const c = getActive();
+    if (!c) { toast('Open a campaign first'); return; }
+    const combat = getCombat(c);
+    combat.combatants.push(combatantFromBestiary(b));
+    save();
+    toast(`${b.n} added to combat`);
+  }
+
+  function addBestiaryAsVillain(b) {
+    const c = getActive();
+    if (!c) { toast('Open a campaign first'); return; }
+    ensureCampaignShape(c);
+    c.villains.push({
+      id: uid(),
+      name: b.n,
+      player: 'NPC',
+      type: 'villain',
+      class: b.o,
+      level: Math.max(1, Math.round(Number(b.cr) || 1)),
+      world: b.w,
+      hp: b.hp,
+      hpMax: b.hp,
+      ac: b.ac,
+      speed: '30 ft.',
+      str: 10, dex: 12, con: 12, int: 8, wis: 10, cha: 8,
+      profBonus: 2,
+      attacks: '',
+      features: `${b.o} creature of ${b.w}`,
+      notes: `CR ${b.cr}. From Bestiary of the Seven Worlds.`,
+      corruption: b.o === 'Swordborn' || b.o === 'Sword-Touched' ? 2 : 0,
+      subclass: '', race: '', background: '', alignment: '', saves: '', skills: '', equipment: ''
+    });
+    c.updatedAt = new Date().toISOString();
+    save();
+    toast(`${b.n} saved as Villain`);
+  }
+
+  function bestiaryMatches(b, q, world, origin, crBand) {
+    if (world && b.w !== world) return false;
+    if (origin && b.o !== origin) return false;
+    if (q) {
+      const hay = [b.n, b.w, b.o, b.classif, b.desc, b.eco, b.people, b.run, b.seeds]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (crBand) {
+      const cr = Number(b.cr);
+      if (crBand === '0-2' && !(cr <= 2)) return false;
+      if (crBand === '3-5' && !(cr >= 3 && cr <= 5)) return false;
+      if (crBand === '6-9' && !(cr >= 6 && cr <= 9)) return false;
+      if (crBand === '10-14' && !(cr >= 10 && cr <= 14)) return false;
+      if (crBand === '15+' && !(cr >= 15)) return false;
+    }
+    return true;
+  }
+
+  function originClass(o) {
+    return String(o || '').toLowerCase().replace(/\s+/g, '-');
+  }
+
+  function renderBestiary() {
+    refreshBestiaryRef();
+    const list = $('#bestiary-list');
+    const countEl = $('#bestiary-count');
+    if (!list) return;
+    const q = ($('#bestiary-search')?.value || '').trim().toLowerCase();
+    const world = $('#bestiary-world')?.value || '';
+    const origin = $('#bestiary-origin')?.value || '';
+    const crBand = $('#bestiary-cr')?.value || '';
+    const filtered = BESTIARY.filter(b => bestiaryMatches(b, q, world, origin, crBand))
+      .sort((a, b) => a.n.localeCompare(b.n));
+    countEl.textContent = `${filtered.length} of ${BESTIARY.length} creatures`;
+    list.innerHTML = '';
+    filtered.forEach(b => {
+      const card = document.createElement('div');
+      card.className = 'bestiary-card';
+      const preview = b.desc || b.eco || '';
+      card.innerHTML = `
+        <h3>${escapeHtml(b.n)}</h3>
+        <div class="bestiary-meta">
+          <span class="origin-tag ${originClass(b.o)}">${escapeHtml(b.o)}</span>
+          <span>${escapeHtml(b.w)}</span>
+        </div>
+        <div class="bestiary-stats">
+          <span class="stat-chip">CR ${b.cr}</span>
+          <span class="stat-chip">AC ${b.ac}</span>
+          <span class="stat-chip">HP ${b.hp}</span>
+        </div>
+        ${preview ? `<p class="bestiary-desc">${escapeHtml(preview)}</p>` : ''}
+        <div class="actions">
+          <button class="btn primary btn-combat">+ Combat</button>
+          <button class="btn secondary btn-villain">+ Villain</button>
+          <button class="btn ghost btn-more">Details</button>
+        </div>
+      `;
+      card.querySelector('.btn-combat').addEventListener('click', () => addBestiaryToCombat(b));
+      card.querySelector('.btn-villain').addEventListener('click', () => addBestiaryAsVillain(b));
+      card.querySelector('.btn-more').addEventListener('click', () => {
+        const peopleLabel = `People of ${b.w}`;
+        openModal({
+          title: b.n,
+          confirmText: 'Close',
+          wide: true,
+          bodyHtml: `
+            <div class="bestiary-meta" style="margin-bottom:0.75rem">
+              <span class="origin-tag ${originClass(b.o)}">${escapeHtml(b.o)}</span>
+              <span>${escapeHtml(b.w)}</span>
+              ${b.classif ? `<span class="muted">· ${escapeHtml(b.classif)}</span>` : ''}
+            </div>
+            <div class="bestiary-stats" style="margin-bottom:1rem">
+              <span class="stat-chip">CR ${b.cr}</span>
+              <span class="stat-chip">AC ${b.ac}</span>
+              <span class="stat-chip">HP ${b.hp}</span>
+            </div>
+            ${b.desc ? `<div class="detail-block"><div class="detail-label">Description</div><p class="detail-text">${formatRichText(b.desc)}</p></div>` : ''}
+            ${b.eco ? `<div class="detail-block"><div class="detail-label">Ecology and Behaviour</div><p class="detail-text">${escapeHtml(b.eco)}</p></div>` : ''}
+            ${b.people ? `<div class="detail-block"><div class="detail-label">${escapeHtml(peopleLabel)}</div><p class="detail-text">${escapeHtml(b.people)}</p></div>` : ''}
+            ${b.run ? `<div class="detail-block"><div class="detail-label">Running the Creature</div><p class="detail-text">${formatRichText(b.run)}</p></div>` : ''}
+            ${b.seeds ? `<div class="detail-block"><div class="detail-label">Adventure Seeds</div><p class="detail-text">${formatRichText(b.seeds)}</p></div>` : ''}
+          `,
+          onConfirm: () => true
+        });
+      });
+      list.appendChild(card);
+    });
+  }
 
   function bindBestiaryListeners() {
     ['bestiary-search', 'bestiary-world', 'bestiary-origin', 'bestiary-cr', 'bestiary-source'].forEach(id => {

@@ -2768,10 +2768,9 @@ body[data-app="combat-tracker"]:not(.sidebar-collapsed) #sidebar-collapse-btn {
   left: calc(var(--sidebar-w) - 0.25rem);
 }
 
-/* Hide non-combat views (campaigns/overview/sessions restored from Toolkt;
-   remaining stripped views stay hidden until their port slices land) */
+/* Hide non-combat views (campaigns/overview/sessions/bestiary restored from
+   Toolkt; remaining stripped views stay hidden until their port slices land) */
 body[data-app="combat-tracker"] #view-party,
-body[data-app="combat-tracker"] #view-bestiary,
 body[data-app="combat-tracker"] #view-umbrarians,
 body[data-app="combat-tracker"] #view-dsc-classes,
 body[data-app="combat-tracker"] #view-factions,

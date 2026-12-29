@@ -21,7 +21,7 @@
           '#menu-toggle', '.menu-toggle', 'button[aria-label="Menu"]', 'button[title="Menu"]',
           '#sidebar-collapse-btn', '.sidebar-collapse-btn',
           '#sidebar', '.sidebar', 'aside.sidebar',
-          '#view-combat', '#view-tools', '#view-campaigns',
+          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary',
           '.app-header', 'header.app-header', 'header',
           '.header-left', '.header-right', '#dice-toggle', '#dice-panel', '.dice-panel',
           '#view-map .view-header', '.view-desc', 'nav', '.app-nav',
@@ -171,6 +171,10 @@
         <button class="nav-item" data-view="map">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 3v18"/></svg>
           Map
+        </button>
+        <button class="nav-item" data-view="bestiary">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8M8 11h5"/></svg>
+          Bestiary
         </button>
         <button class="nav-item" data-view="sessions">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
@@ -335,6 +339,50 @@
       </section>
 
       <!-- Bestiary View -->
+      <section id="view-bestiary" class="view">
+        <div class="view-header">
+          <h1>Bestiary of the Seven Worlds</h1>
+        </div>
+        <p class="view-desc">115 principal creatures from the Dark Sun Chronicles bestiary. Filter by world, origin, or CR. Add any creature to the Combat Tracker or save it as a Villain on the roster.</p>
+        <div class="bestiary-filters">
+          <input type="search" id="bestiary-search" placeholder="Search name…" />
+          <select id="bestiary-world">
+            <option value="">All Worlds</option>
+            <option value="Luminaris">Luminaris</option>
+            <option value="Umbraria">Umbraria</option>
+            <option value="Eternum">Eternum</option>
+            <option value="Solara">Solara</option>
+            <option value="Aetheria">Aetheria</option>
+            <option value="Harmonia">Harmonia</option>
+            <option value="Celestia">Celestia</option>
+          </select>
+          <select id="bestiary-origin">
+            <option value="">All Origins</option>
+            <option value="Natural">Natural</option>
+            <option value="Swordborn">Swordborn</option>
+            <option value="Wardenborn">Wardenborn</option>
+            <option value="Sword-Touched">Sword-Touched</option>
+          </select>
+          <select id="bestiary-source" class="filter-select">
+              <option value="all">All sources</option>
+              <option value="dsc">DSC only</option>
+              <option value="imported">Imported only</option>
+            </select>
+            <select id="bestiary-cr">
+            <option value="">Any CR</option>
+            <option value="0-2">CR 0–2</option>
+            <option value="3-5">CR 3–5</option>
+            <option value="6-9">CR 6–9</option>
+            <option value="10-14">CR 10–14</option>
+            <option value="15+">CR 15+</option>
+          </select>
+        </div>
+        <div class="form-row" style="align-items:center;gap:0.5rem;margin:0.35rem 0">
+          <p class="muted small" id="bestiary-count" style="margin:0;flex:1"></p>
+          <button type="button" class="btn secondary" id="bestiary-refresh-btn" title="Reload imports and refresh list">Refresh Bestiary</button>
+        </div>
+        <div id="bestiary-list" class="bestiary-grid"></div>
+      </section>
 
 
       <!-- DSC Classes Reference -->
