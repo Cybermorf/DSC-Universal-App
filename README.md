@@ -99,11 +99,16 @@ Goal: one canonical data layer, no drift, before any UI work.
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
    `getVttRole()` mechanism into a first-class DM/Player toggle; player mode
-   hides DM-only sections.
+   hides DM-only sections. **(Done in commit `f9e83ee`: header toggle persists
+   `dsc_unified_role`, reuses the `vtt-player` map-only shell + `setView()`,
+   fully reversible via a `dsc-app-player` marker class.)**
 5. Storage migration: one-time importer from `darkSunChronicles_v1` (Toolkt)
    and `darkSunChronicles_player_v1` (Companion) into a new `dsc_unified_v1`
    key, mapping campaigns/characters by `characterId`; legacy keys kept as
-   untouched backups. Combat/map state nests under the campaign.
+   untouched backups. Combat/map state nests under the campaign. **(Done in
+   commit `9eb4874`: idempotent `migrateLegacyState()` runs before `load()`,
+   merges campaigns by id and characters by `characterId`, legacy keys
+   preserved.)**
 6. Dedupe the dice roller (keep CT's), Open5e sync (CT's supersedes both),
    VTT I/O (Foundry/Roll20 — already in CT and Toolkt), custom-content pack
    I/O (CT's UI + Toolkt's `DSCToolkt-compendium-v2` format).
