@@ -2194,7 +2194,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'bestiary', 'umbrarians', 'dsc-classes'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -6957,7 +6957,4114 @@ const FEATURE_SECTION = {
   
   
 
-  async function promptCharacter() { /* stripped */ return null; }
+  // ─── Character sheet machinery — ported verbatim from DSCToolkt ───────
+  // (party roster, sheet edit/view/print, level-up, ASI/feats/resources,
+  //  spell prep, multiclass, umbrarian sheet blocks). Do not edit here;
+  // sync from the Toolkit source instead.
+
+  function isPlayerApp() {
+    if (typeof window !== 'undefined' && window.DSC_APP_MODE === 'player') return true;
+    try {
+      return /player companion/i.test(document.title || '');
+    } catch (e) { return false; }
+  }
+
+  function asiLevelsForClass(className) {
+    const n = String(className || '');
+    if (n === 'Fighter') return [4, 6, 8, 12, 14, 16, 19];
+    if (n === 'Rogue') return [4, 8, 10, 12, 16, 19];
+    // Epic optional: every 4 levels above 20 for that class
+    const base = [4, 8, 12, 16, 19];
+    return base;
+  }
+
+  function asiBudgetSummary(ch) {
+    const slots = getAsiSlots(ch);
+    const choices = getAsiChoices(ch);
+    const claimed = choices.filter(c => {
+      if (!c || !c.id) return false;
+      if (c.type === 'feat') return !!(c.featId || c.featName);
+      if (c.type === 'asi') {
+        const sum = Object.values(c.scores || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+        return sum === 2;
+      }
+      return false;
+    });
+    const feats = claimed.filter(c => c.type === 'feat').length;
+    const asis = claimed.filter(c => c.type === 'asi').length;
+    return {
+      total: slots.length,
+      claimed: claimed.length,
+      open: Math.max(0, slots.length - claimed.length),
+      feats,
+      asis
+    };
+  }
+
+  function getAsiSlots(ch) {
+    const list = normalizeClassLevels(ch);
+    const slots = [];
+    list.forEach(c => {
+      const levels = asiLevelsForClass(c.name);
+      levels.forEach(L => {
+        if ((c.level || 0) >= L) {
+          slots.push({
+            id: `${c.name}|${L}`,
+            className: c.name,
+            level: L,
+            label: `${c.name} L${L}`
+          });
+        }
+      });
+      // Epic: class levels > 20 → ASI every 4 class levels after 20
+      if ((c.level || 0) > 20) {
+        for (let L = 24; L <= c.level; L += 4) {
+          slots.push({
+            id: `${c.name}|${L}`,
+            className: c.name,
+            level: L,
+            label: `${c.name} L${L} (epic)`
+          });
+        }
+      }
+    });
+    return slots;
+  }
+
+  function getAsiChoices(ch) {
+    return Array.isArray(ch.asiChoices) ? ch.asiChoices.map(c => ({ ...c })) : [];
+  }
+
+  function findAsiChoice(choices, slotId) {
+    return (choices || []).find(c => c.id === slotId) || null;
+  }
+
+  function asiSlotLocked(choice) {
+    if (!choice) return false;
+    if (choice.locked) return true;
+    if (isPlayerApp() && (choice.editCount || 0) >= ASI_PLAYER_MAX_EDITS) return true;
+    return false;
+  }
+
+  function openLevelUpDialog(ch, existing) {
+    const list = normalizeClassLevels(ch);
+    if (!list.length) {
+      toast('Add a class before leveling up');
+      return;
+    }
+    const options = list.map((c, i) =>
+      `<option value="${i}">${escapeHtml(c.name)} ${c.level}${c.subclass ? ' (' + escapeHtml(c.subclass) + ')' : ''}</option>`
+    ).join('');
+    const body = `
+      <div class="sheet-section">
+        <p class="muted small">Choose which class gains a level. New ASI / feat slots unlock automatically when that class hits 4, 8, 12, 16, 19 (and Fighter/Rogue extras).</p>
+        <div class="field"><label>Class to level up</label>
+          <select id="lu-class-idx">${options}</select>
+        </div>
+        <div class="field"><label>Levels to gain</label>
+          <input type="number" id="lu-amount" min="1" max="5" value="1" />
+        </div>
+        <p class="muted small" id="lu-preview"></p>
+      </div>`;
+    openModal({
+      title: `Level Up — ${ch.name || 'Character'}`,
+      bodyHtml: body,
+      confirmText: 'Apply Level Up',
+      wide: false,
+      onConfirm: () => {
+        const idx = parseInt(document.getElementById('lu-class-idx')?.value, 10) || 0;
+        const amt = clamp(parseInt(document.getElementById('lu-amount')?.value, 10) || 1, 1, 5);
+        const classes = normalizeClassLevels(ch);
+        if (!classes[idx]) return false;
+        const beforeSlots = getAsiSlots(ch).map(s => s.id);
+        classes[idx].level = clamp((classes[idx].level || 1) + amt, 1, 40);
+        ch.classes = classes;
+        ch.class = classes[0].name;
+        ch.level = totalCharacterLevel(ch);
+        ch.subclass = classes[0].subclass || ch.subclass;
+        ch.profBonus = profBonusForTotalLevel(ch.level);
+        const afterSlots = getAsiSlots(ch).filter(s => !beforeSlots.includes(s.id));
+        // Rough HP gain: avg hit die + CON mod per level
+        const cls = findPhbClass(classes[idx].name);
+        const hd = parseInt(String(cls?.hitDie || 'd8').replace(/\D/g, ''), 10) || 8;
+        const conMod = abilityModNum(ch.con || 10);
+        const gain = amt * (Math.floor(hd / 2) + 1 + conMod);
+        ch.hpMax = (Number(ch.hpMax) || 0) + Math.max(amt, gain);
+        ch.hp = (Number(ch.hp) || 0) + Math.max(amt, gain);
+        if (existing) Object.assign(existing, ch);
+        try { save(); } catch (e) {}
+        const newAsi = afterSlots.length
+          ? ` New ASI slots: ${afterSlots.map(s => s.label).join(', ')}.`
+          : '';
+        toast(`Leveled ${classes[idx].name} +${amt} (total L${ch.level}).${newAsi}`);
+        renderParty();
+        // Re-open edit so ASI UI refreshes
+        setTimeout(() => {
+          if (typeof promptCharacter === 'function') promptCharacter(existing || ch);
+          else if (typeof promptVillain === 'function' && (existing || ch).type === 'villain') promptVillain(existing || ch);
+        }, 150);
+        return true;
+      },
+      afterOpen: () => {
+        const prev = document.getElementById('lu-preview');
+        const sel = document.getElementById('lu-class-idx');
+        const amt = document.getElementById('lu-amount');
+        function update() {
+          const i = parseInt(sel?.value, 10) || 0;
+          const a = clamp(parseInt(amt?.value, 10) || 1, 1, 5);
+          const c = list[i];
+          if (!c || !prev) return;
+          const next = c.level + a;
+          const newSlots = asiLevelsForClass(c.name).filter(L => c.level < L && next >= L);
+          prev.textContent = `${c.name} ${c.level} → ${next}.` +
+            (newSlots.length ? ` Unlocks ASI at: ${newSlots.join(', ')}.` : ' No new ASI this step.');
+        }
+        sel?.addEventListener('change', update);
+        amt?.addEventListener('input', update);
+        update();
+      }
+    });
+  }
+
+  function asiEditorHtml(ch) {
+    const slots = getAsiSlots(ch);
+    const choices = getAsiChoices(ch);
+    const player = isPlayerApp();
+    if (!slots.length) {
+      return `<div class="sheet-section" id="m-asi-section">
+        <label class="section-label">ASI / Feat Choices</label>
+        <p class="muted small">No Ability Score Improvement levels reached yet. Standard classes gain ASI/feat at class levels 4, 8, 12, 16, and 19 (Fighter and Rogue gain extra slots).</p>
+      </div>`;
+    }
+    const rows = slots.map(slot => {
+      const choice = findAsiChoice(choices, slot.id);
+      const locked = asiSlotLocked(choice);
+      const edits = choice ? (choice.editCount || 0) : 0;
+      const editsLeft = player ? Math.max(0, ASI_PLAYER_MAX_EDITS - edits) : null;
+      const type = choice?.type || '';
+      const scores = choice?.scores || {};
+      const featId = choice?.featId || '';
+      const featName = choice?.featName || '';
+      let status = 'Unclaimed';
+      if (choice) {
+        if (type === 'feat') status = `Feat: ${featName || featId}`;
+        else if (type === 'asi') {
+          const parts = ABS.filter(a => scores[a]).map(a => `${a.toUpperCase()} +${scores[a]}`);
+          status = parts.length ? parts.join(', ') : 'ASI (empty)';
+        }
+      }
+      const lockNote = locked
+        ? (player ? ' <span class="muted small">(locked — ask DM to unlock)</span>' : ' <span class="muted small">(locked)</span>')
+        : (player && choice ? ` <span class="muted small">(${editsLeft} re-pick${editsLeft === 1 ? '' : 's'} left)</span>` : '');
+      return `<div class="asi-slot-row" data-asi-id="${escapeAttr(slot.id)}">
+        <div class="asi-slot-head">
+          <strong>${escapeHtml(slot.label)}</strong>
+          <span class="asi-status">${escapeHtml(status)}</span>${lockNote}
+        </div>
+        <div class="asi-slot-body ${locked ? 'asi-locked' : ''}">
+          <div class="form-row">
+            <label class="checkbox-row"><input type="radio" name="asi-type-${escapeAttr(slot.id)}" class="asi-type" value="asi" data-asi-id="${escapeAttr(slot.id)}" ${type === 'asi' || !type ? 'checked' : ''} ${locked ? 'disabled' : ''}/> Ability scores (+2 total)</label>
+            <label class="checkbox-row"><input type="radio" name="asi-type-${escapeAttr(slot.id)}" class="asi-type" value="feat" data-asi-id="${escapeAttr(slot.id)}" ${type === 'feat' ? 'checked' : ''} ${locked ? 'disabled' : ''}/> Feat</label>
+          </div>
+          <div class="asi-score-picks form-row" data-asi-id="${escapeAttr(slot.id)}" style="${type === 'feat' ? 'display:none' : ''}">
+            ${ABS.map(a => `
+              <div class="field" style="min-width:4rem">
+                <label>${a.toUpperCase()} +</label>
+                <select class="asi-score-sel" data-asi-id="${escapeAttr(slot.id)}" data-ab="${a}" ${locked ? 'disabled' : ''}>
+                  <option value="0" ${(scores[a] || 0) === 0 ? 'selected' : ''}>0</option>
+                  <option value="1" ${(scores[a] || 0) === 1 ? 'selected' : ''}>1</option>
+                  <option value="2" ${(scores[a] || 0) === 2 ? 'selected' : ''}>2</option>
+                </select>
+              </div>`).join('')}
+            <p class="muted small asi-score-hint" data-asi-id="${escapeAttr(slot.id)}">Assign exactly +2 total (one +2 or two +1s).</p>
+          </div>
+          <div class="asi-feat-pick form-row" data-asi-id="${escapeAttr(slot.id)}" style="${type === 'feat' ? '' : 'display:none'}">
+            <div class="field" style="flex:1">
+              <label>Feat</label>
+              <select class="asi-feat-sel" data-asi-id="${escapeAttr(slot.id)}" ${locked ? 'disabled' : ''}>
+                <option value="">— Choose feat —</option>
+                ${getFeatLibrary().map(f => `<option value="${escapeAttr(f.id)}" ${featId === f.id || featName === f.name ? 'selected' : ''}>${escapeHtml(f.name)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          ${!player && choice ? `<button type="button" class="btn secondary btn-tiny asi-unlock" data-asi-id="${escapeAttr(slot.id)}">Unlock slot</button>` : ''}
+          ${!player && choice && !choice.locked ? `<button type="button" class="btn secondary btn-tiny asi-clear" data-asi-id="${escapeAttr(slot.id)}">Clear choice</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    const budget = typeof asiBudgetSummary === 'function' ? asiBudgetSummary(ch) : { total: slots.length, open: slots.length, claimed: 0 };
+    return `<div class="sheet-section" id="m-asi-section">
+      <label class="section-label">ASI / Feat Choices <span class="muted small">(${budget.claimed}/${budget.total} used · ${budget.open} open)</span></label>
+      <p class="muted small">Each class grants ASI/feat slots at its own levels (4/8/12/16/19; Fighter &amp; Rogue gain extras). Multiclass totals <strong>stack</strong> (e.g. three classes at 20 ≈ 15 slots). Choose <strong>+2 ability points</strong> or a <strong>feat</strong> per slot.
+      ${player
+        ? ` Player: each slot can be changed up to <strong>${ASI_PLAYER_MAX_EDITS - 1}</strong> times after the first save, then locks (DM can unlock).`
+        : ' DM: unlimited changes; use Unlock if a player slot was locked.'}</p>
+      <div id="m-asi-slots">${rows}</div>
+      <input type="hidden" id="m-asi-json" value="${escapeAttr(JSON.stringify(choices))}" />
+    </div>`;
+  }
+
+  function wireAsiEditor(ch) {
+    const root = document.getElementById('m-asi-section');
+    const hidden = document.getElementById('m-asi-json');
+    if (!root || !hidden) return;
+
+    function readChoices() {
+      try { return JSON.parse(hidden.value || '[]'); } catch (e) { return []; }
+    }
+    function writeChoices(list) {
+      hidden.value = JSON.stringify(list);
+      const label = root.querySelector('.section-label');
+      if (label && typeof getAsiSlots === 'function') {
+        const slots = getAsiSlots(ch);
+        const claimed = (list || []).filter(c => {
+          if (!c || !c.id) return false;
+          if (c.type === 'feat') return !!(c.featId || c.featName);
+          if (c.type === 'asi') {
+            const sum = Object.values(c.scores || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+            return sum === 2;
+          }
+          return false;
+        });
+        const open = Math.max(0, slots.length - claimed.length);
+        label.innerHTML = `ASI / Feat Choices <span class="muted small">(${claimed.length}/${slots.length} used · ${open} open)</span>`;
+      }
+    }
+    function validateScores(row) {
+      let sum = 0;
+      row.querySelectorAll('.asi-score-sel').forEach(sel => {
+        sum += parseInt(sel.value, 10) || 0;
+      });
+      const hint = row.querySelector('.asi-score-hint');
+      if (hint) {
+        hint.textContent = sum === 2 ? 'OK — +2 assigned.' : `Assign exactly +2 total (currently +${sum}).`;
+        hint.style.color = sum === 2 ? '#8d8' : '';
+      }
+      return sum === 2;
+    }
+    function showType(row, type) {
+      const scores = row.querySelector('.asi-score-picks');
+      const feat = row.querySelector('.asi-feat-pick');
+      if (scores) scores.style.display = type === 'feat' ? 'none' : '';
+      if (feat) {
+        feat.style.display = type === 'feat' ? 'flex' : 'none';
+        feat.style.visibility = type === 'feat' ? 'visible' : '';
+        feat.querySelectorAll('select').forEach(s => { s.disabled = false; });
+      }
+      if (type === 'asi' && scores) {
+        scores.querySelectorAll('select').forEach(s => { s.disabled = false; });
+      }
+    }
+    function commitRow(row) {
+      if (!row || row.querySelector('.asi-slot-body.asi-locked')) return;
+      const slotId = row.getAttribute('data-asi-id');
+      if (!slotId) return;
+      const type = row.querySelector('.asi-type[value="feat"]')?.checked ? 'feat' : 'asi';
+      let list = readChoices();
+      let prev = findAsiChoice(list, slotId);
+      if (asiSlotLocked(prev)) return;
+
+      const next = {
+        id: slotId,
+        className: slotId.split('|')[0],
+        level: parseInt(slotId.split('|')[1], 10) || 0,
+        type,
+        scores: {},
+        featId: '',
+        featName: '',
+        editCount: prev ? (prev.editCount || 0) : 0,
+        locked: prev ? !!prev.locked : false
+      };
+      if (type === 'asi') {
+        if (!validateScores(row)) return;
+        row.querySelectorAll('.asi-score-sel').forEach(sel => {
+          const v = parseInt(sel.value, 10) || 0;
+          if (v) next.scores[sel.getAttribute('data-ab')] = v;
+        });
+      } else {
+        const fs = row.querySelector('.asi-feat-sel');
+        next.featId = fs?.value || '';
+        const feat = findFeat(next.featId);
+        next.featName = feat?.name || fs?.selectedOptions?.[0]?.textContent || '';
+        if (!next.featId) return;
+      }
+      if (prev && (prev.type !== next.type || JSON.stringify(prev.scores) !== JSON.stringify(next.scores) || prev.featId !== next.featId)) {
+        next.editCount = (prev.editCount || 0) + 1;
+        if (isPlayerApp() && next.editCount >= ASI_PLAYER_MAX_EDITS) next.locked = true;
+      } else if (!prev) {
+        next.editCount = 1;
+      }
+      list = list.filter(c => c.id !== slotId);
+      list.push(next);
+      writeChoices(list);
+      const status = row.querySelector('.asi-status');
+      if (status) {
+        if (type === 'feat') status.textContent = `Feat: ${next.featName}`;
+        else {
+          const parts = (typeof ABS !== 'undefined' ? ABS : []).filter(a => next.scores[a]).map(a => `${a.toUpperCase()} +${next.scores[a]}`);
+          status.textContent = parts.join(', ') || 'ASI';
+        }
+      }
+      if (typeof applyAsiToAbilityInputs === 'function') applyAsiToAbilityInputs(list, ch);
+      if (type === 'feat' && typeof mergeAsiFeatsIntoFeats === 'function') {
+        // Reflect on free feat chips if present
+        const featHidden = document.getElementById('m-feats-json');
+        if (featHidden) {
+          try {
+            const existing = JSON.parse(featHidden.value || '[]');
+            const merged = mergeAsiFeatsIntoFeats(list, existing);
+            featHidden.value = JSON.stringify(merged);
+            const box = document.getElementById('m-feats-selected');
+            if (box) {
+              box.innerHTML = merged.length
+                ? merged.map((f, i) => `<span class="feat-chip">${escapeHtml(f.name || f.id)}</span>`).join('')
+                : '<span class="muted small">No feats selected</span>';
+            }
+          } catch (e) {}
+        }
+      }
+    }
+
+    // Init visibility for already-selected feat slots
+    root.querySelectorAll('.asi-slot-row').forEach(row => {
+      const type = row.querySelector('.asi-type[value="feat"]')?.checked ? 'feat' : 'asi';
+      showType(row, type);
+    });
+
+    // Event delegation — avoids broken selectors when slot id contains "|"
+    root.addEventListener('change', (e) => {
+      const tEl = e.target;
+      const row = tEl.closest('.asi-slot-row');
+      if (!row) return;
+      if (tEl.classList.contains('asi-type')) {
+        showType(row, tEl.value);
+        if (tEl.value === 'feat') {
+          // Focus feat select so user sees it
+          const sel = row.querySelector('.asi-feat-sel');
+          if (sel) {
+            sel.disabled = false;
+            sel.focus();
+          }
+        }
+        return;
+      }
+      if (tEl.classList.contains('asi-score-sel')) {
+        let sum = 0;
+        row.querySelectorAll('.asi-score-sel').forEach(s => { sum += parseInt(s.value, 10) || 0; });
+        if (sum > 2) {
+          tEl.value = '0';
+          if (typeof toast === 'function') toast('Each ASI slot is only +2 total (one +2 or two +1s)');
+          validateScores(row);
+          return;
+        }
+        validateScores(row);
+        if (sum === 2) commitRow(row);
+        else {
+          const slotId = row.getAttribute('data-asi-id');
+          writeChoices(readChoices().filter(c => c.id !== slotId));
+        }
+        return;
+      }
+      if (tEl.classList.contains('asi-feat-sel')) {
+        commitRow(row);
+      }
+    });
+
+    root.querySelectorAll('.asi-unlock').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.asi-slot-row');
+        const slotId = row?.getAttribute('data-asi-id');
+        let list = readChoices();
+        const c = findAsiChoice(list, slotId);
+        if (c) {
+          c.locked = false;
+          c.editCount = 0;
+          writeChoices(list);
+          row?.querySelectorAll('input,select').forEach(el => { el.disabled = false; });
+          row?.querySelector('.asi-slot-body')?.classList.remove('asi-locked');
+          if (typeof toast === 'function') toast('ASI slot unlocked');
+        }
+      });
+    });
+    root.querySelectorAll('.asi-clear').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.asi-slot-row');
+        const slotId = row?.getAttribute('data-asi-id');
+        writeChoices(readChoices().filter(c => c.id !== slotId));
+        if (row) {
+          row.querySelectorAll('.asi-score-sel').forEach(s => { s.value = '0'; });
+          const fs = row.querySelector('.asi-feat-sel');
+          if (fs) fs.value = '';
+          const st = row.querySelector('.asi-status');
+          if (st) st.textContent = 'Unclaimed';
+          row.querySelector('.asi-type[value="asi"]')?.click();
+        }
+        if (typeof applyAsiToAbilityInputs === 'function') applyAsiToAbilityInputs(readChoices(), ch);
+        if (typeof toast === 'function') toast('ASI choice cleared');
+      });
+    });
+  }
+
+  function applyAsiToAbilityInputs(choices, ch) {
+    // Store baseline once (scores without ASI) on the form
+    let base = window.__asiBaseline;
+    if (!base) {
+      base = {};
+      ABS.forEach(a => {
+        const el = document.getElementById('m-' + a);
+        const cur = el ? (parseInt(el.value, 10) || 10) : (Number(ch?.[a]) || 10);
+        // Subtract any existing ASI from current to recover baseline
+        let asiSum = 0;
+        (choices || getAsiChoices(ch) || []).forEach(c => {
+          if (c.type === 'asi' && c.scores) asiSum += Number(c.scores[a]) || 0;
+        });
+        // When baseline first captured from ch that already includes ASI, strip them
+        base[a] = cur;
+      });
+      // Recompute baseline from ch if we have stored baseline on character
+      if (ch && ch.abilityBase) {
+        ABS.forEach(a => { base[a] = Number(ch.abilityBase[a]) || base[a]; });
+      } else if (ch) {
+        // Strip current ASI from displayed totals to form baseline
+        const strip = { ...base };
+        (ch.asiChoices || []).forEach(c => {
+          if (c.type === 'asi' && c.scores) {
+            ABS.forEach(a => { strip[a] = (strip[a] || 10) - (Number(c.scores[a]) || 0); });
+          }
+        });
+        base = strip;
+      }
+      window.__asiBaseline = base;
+    }
+    const totals = { ...base };
+    (choices || []).forEach(c => {
+      if (c.type === 'asi' && c.scores) {
+        ABS.forEach(a => { totals[a] = (totals[a] || 10) + (Number(c.scores[a]) || 0); });
+      }
+    });
+    ABS.forEach(a => {
+      const el = document.getElementById('m-' + a);
+      if (el) el.value = String(Math.max(1, Math.min(30, totals[a] || 10)));
+    });
+    // Sync feats from ASI feat picks into feats json (add only; removals of ASI-feats handled on collect)
+  }
+
+  function collectAsiFromForm() {
+    const hidden = document.getElementById('m-asi-json');
+    if (!hidden) return [];
+    try {
+      const list = JSON.parse(hidden.value || '[]');
+      return list.filter(c => c && c.id && (c.type === 'feat' || c.type === 'asi'));
+    } catch (e) { return []; }
+  }
+
+  function mergeAsiFeatsIntoFeats(asiChoices, existingFeats) {
+    const feats = Array.isArray(existingFeats) ? existingFeats.slice() : [];
+    const asiFeatIds = new Set(
+      (asiChoices || []).filter(c => c.type === 'feat' && c.featId).map(c => c.featId)
+    );
+    // Keep non-ASI feats + current ASI feats
+    const kept = feats.filter(f => !f.fromAsi);
+    asiFeatIds.forEach(id => {
+      const feat = findFeat(id);
+      if (!feat) return;
+      if (kept.some(f => f.id === feat.id || f.name === feat.name)) return;
+      kept.push({
+        id: feat.id,
+        name: feat.name,
+        text: feat.text || '',
+        prerequisite: feat.prerequisite || '',
+        fromAsi: true
+      });
+    });
+    return kept;
+  }
+
+  function abilityBaseFromCharacter(ch) {
+    const base = {};
+    const choices = getAsiChoices(ch);
+    ABS.forEach(a => {
+      let v = Number(ch[a]) || 10;
+      choices.forEach(c => {
+        if (c.type === 'asi' && c.scores) v -= Number(c.scores[a]) || 0;
+      });
+      base[a] = v;
+    });
+    return base;
+  }
+
+  function featsEditorHtml(ch) {
+    const selected = Array.isArray(ch.feats) ? ch.feats : [];
+    const selIds = new Set(selected.map(f => (f.id || f.name || '').toLowerCase()));
+    const chips = selected.map((f, i) => {
+      const name = f.name || findFeat(f.id)?.name || f.id;
+      return `<span class="feat-chip" data-feat-id="${escapeAttr(f.id || name)}">${escapeHtml(name)} <button type="button" class="feat-remove" data-idx="${i}" title="Remove">×</button></span>`;
+    }).join('');
+    const asiLevels = [4, 8, 12, 16, 19];
+    const total = totalCharacterLevel(ch);
+    const classLevels = normalizeClassLevels(ch);
+    const asiNotes = [];
+    classLevels.forEach(c => {
+      asiLevels.forEach(L => {
+        if (c.level >= L) asiNotes.push(`${c.name} L${L}`);
+      });
+    });
+    return `
+      <div class="sheet-section" id="m-feats-section">
+        <label class="section-label">Feats</label>
+        <p class="muted small">Pick a feat below and click <strong>Add selected feat</strong> — it consumes the next open <strong>ASI / Feat</strong> slot. You can also choose Feat inside each ASI slot. Removing a feat frees its slot.</p>
+        ${asiNotes.length ? `<p class="muted small">ASI / feat slots reached: <strong>${asiNotes.join(', ')}</strong></p>` : ''}
+        <div id="m-feats-selected" class="feat-chips">${chips || '<span class="muted small">No feats selected</span>'}</div>
+        <div class="form-row">
+          <div class="field" style="flex:1">
+            <label>Add feat</label>
+            <input type="search" id="m-feat-search" placeholder="Search feats…" />
+            <select id="m-feat-pick" size="6" style="width:100%;margin-top:0.35rem">
+              ${getFeatLibrary().map(f => `<option value="${escapeAttr(f.id)}" title="${escapeAttr((f.prerequisite ? 'Prereq: ' + f.prerequisite + ' — ' : '') + f.text)}">${escapeHtml(f.name)}${f.prerequisite ? ' *' : ''}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <p class="muted small" id="m-feat-detail"></p>
+        <button type="button" class="btn secondary btn-tiny" id="m-feat-add">Add selected feat</button>
+        <input type="hidden" id="m-feats-json" value="${escapeAttr(JSON.stringify(selected))}" />
+      </div>`;
+  }
+
+  function wireFeatsEditor() {
+    const search = document.getElementById('m-feat-search');
+    const pick = document.getElementById('m-feat-pick');
+    const detail = document.getElementById('m-feat-detail');
+    const hidden = document.getElementById('m-feats-json');
+    const selectedBox = document.getElementById('m-feats-selected');
+    if (!pick || !hidden) return;
+
+    function getSelected() {
+      try { return JSON.parse(hidden.value || '[]'); } catch (e) { return []; }
+    }
+    function setSelected(list) {
+      hidden.value = JSON.stringify(list);
+      if (!selectedBox) return;
+      selectedBox.innerHTML = list.length
+        ? list.map((f, i) => {
+            const name = f.name || findFeat(f.id)?.name || f.id;
+            return `<span class="feat-chip" data-feat-id="${escapeAttr(f.id || name)}">${escapeHtml(name)} <button type="button" class="feat-remove" data-idx="${i}" title="Remove">×</button></span>`;
+          }).join('')
+        : '<span class="muted small">No feats selected</span>';
+      selectedBox.querySelectorAll('.feat-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const arr = getSelected();
+          const idx = Number(btn.dataset.idx);
+          const removed = arr[idx];
+          arr.splice(idx, 1);
+          setSelected(arr);
+          // Also free the ASI slot that held this feat
+          if (removed && typeof releaseAsiFeatSlot === 'function') releaseAsiFeatSlot(removed.id || removed.name);
+        });
+      });
+    }
+    setSelected(getSelected());
+
+    search?.addEventListener('input', () => {
+      const q = (search.value || '').toLowerCase();
+      [...pick.options].forEach(opt => {
+        opt.hidden = q && !opt.textContent.toLowerCase().includes(q);
+      });
+    });
+    pick.addEventListener('change', () => {
+      const f = findFeat(pick.value);
+      if (detail && f) {
+        detail.innerHTML = `<strong>${escapeHtml(f.name)}</strong>${f.prerequisite ? ' · <em>Prerequisite: ' + escapeHtml(f.prerequisite) + '</em>' : ''}<br>${formatRichText(f.text)}`;
+      }
+    });
+    // Double-click option also adds
+    pick.addEventListener('dblclick', () => {
+      document.getElementById('m-feat-add')?.click();
+    });
+
+    document.getElementById('m-feat-add')?.addEventListener('click', () => {
+      const f = findFeat(pick.value);
+      if (!f) { toast('Select a feat from the list first'); return; }
+      const arr = getSelected();
+      if (arr.some(x => (x.id || '').toLowerCase() === f.id || (x.name || '').toLowerCase() === f.name.toLowerCase())) {
+        toast('Feat already added');
+        return;
+      }
+      // Prefer assigning into an open ASI slot (required when locked / player)
+      const ch = window.__editingCharacter || {};
+      const slots = (typeof getAsiSlots === 'function') ? getAsiSlots(ch) : [];
+      let asiList = [];
+      const asiHidden = document.getElementById('m-asi-json');
+      if (asiHidden) {
+        try { asiList = JSON.parse(asiHidden.value || '[]'); } catch (e) { asiList = []; }
+      } else {
+        asiList = Array.isArray(ch.asiChoices) ? ch.asiChoices.slice() : [];
+      }
+      const claimedIds = new Set((asiList || []).filter(c => {
+        if (!c || !c.id) return false;
+        if (c.type === 'feat') return !!(c.featId || c.featName);
+        if (c.type === 'asi') {
+          const sum = Object.values(c.scores || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+          return sum === 2;
+        }
+        return false;
+      }).map(c => c.id));
+      const openSlot = slots.find(s => !claimedIds.has(s.id));
+      const mustUseAsi = isPlayerApp() || slots.length > 0;
+      if (mustUseAsi && !openSlot) {
+        toast('No open ASI / Feat slots left. Clear a slot or level up for more.');
+        return;
+      }
+      if (openSlot) {
+        // Remove any incomplete claim for this slot
+        asiList = (asiList || []).filter(c => c.id !== openSlot.id);
+        asiList.push({
+          id: openSlot.id,
+          className: openSlot.className,
+          level: openSlot.level,
+          type: 'feat',
+          scores: {},
+          featId: f.id,
+          featName: f.name,
+          editCount: 1,
+          locked: false
+        });
+        if (asiHidden) asiHidden.value = JSON.stringify(asiList);
+        // Update ASI section UI if present
+        const row = document.querySelector(`.asi-slot-row[data-asi-id="${CSS.escape ? CSS.escape(openSlot.id) : openSlot.id}"]`);
+        if (row) {
+          const featRadio = row.querySelector('.asi-type[value="feat"]');
+          if (featRadio) { featRadio.checked = true; featRadio.dispatchEvent(new Event('change', { bubbles: true })); }
+          const fs = row.querySelector('.asi-feat-sel');
+          if (fs) {
+            if (![...fs.options].some(o => o.value === f.id)) {
+              fs.insertAdjacentHTML('beforeend', `<option value="${escapeAttr(f.id)}">${escapeHtml(f.name)}</option>`);
+            }
+            fs.value = f.id;
+          }
+          const st = row.querySelector('.asi-status');
+          if (st) st.textContent = 'Feat: ' + f.name;
+          const featPick = row.querySelector('.asi-feat-pick');
+          if (featPick) featPick.style.display = 'flex';
+          const scorePick = row.querySelector('.asi-score-picks');
+          if (scorePick) scorePick.style.display = 'none';
+        }
+        // Refresh ASI counter label
+        const asiRoot = document.getElementById('m-asi-section');
+        const label = asiRoot?.querySelector('.section-label');
+        if (label) {
+          const claimed = asiList.filter(c => c.type === 'feat' || (c.type === 'asi' && Object.values(c.scores||{}).reduce((a,b)=>a+(Number(b)||0),0)===2));
+          label.innerHTML = `ASI / Feat Choices <span class="muted small">(${claimed.length}/${slots.length} used · ${Math.max(0, slots.length - claimed.length)} open)</span>`;
+        }
+        toast(`Added ${f.name} → ${openSlot.label}`);
+      } else {
+        toast('Added ' + f.name);
+      }
+      arr.push({ id: f.id, name: f.name, text: f.text, prerequisite: f.prerequisite || '', fromAsi: !!openSlot });
+      setSelected(arr);
+      const featTa = document.getElementById('m-features');
+      if (featTa && !featTa.value.includes(f.name)) {
+        const line = `Feat — ${f.name}. ${f.text}`;
+        featTa.value = (featTa.value ? featTa.value.trim() + '\n\n' : '') + line;
+      }
+    });
+  }
+
+  function releaseAsiFeatSlot(featIdOrName) {
+    const asiHidden = document.getElementById('m-asi-json');
+    if (!asiHidden) return;
+    let list = [];
+    try { list = JSON.parse(asiHidden.value || '[]'); } catch (e) { return; }
+    const k = String(featIdOrName || '').toLowerCase();
+    list = list.filter(c => {
+      if (c.type !== 'feat') return true;
+      const id = String(c.featId || '').toLowerCase();
+      const name = String(c.featName || '').toLowerCase();
+      return id !== k && name !== k;
+    });
+    asiHidden.value = JSON.stringify(list);
+    const ch = window.__editingCharacter || {};
+    const slots = (typeof getAsiSlots === 'function') ? getAsiSlots(ch) : [];
+    const label = document.querySelector('#m-asi-section .section-label');
+    if (label) {
+      const claimed = list.filter(c => c.type === 'feat' || (c.type === 'asi' && Object.values(c.scores||{}).reduce((a,b)=>a+(Number(b)||0),0)===2));
+      label.innerHTML = `ASI / Feat Choices <span class="muted small">(${claimed.length}/${slots.length} used · ${Math.max(0, slots.length - claimed.length)} open)</span>`;
+    }
+  }
+
+  function collectFeatsFromForm() {
+    const hidden = document.getElementById('m-feats-json');
+    if (!hidden) return [];
+    try { return JSON.parse(hidden.value || '[]'); } catch (e) { return []; }
+  }
+
+  function asiSheetHtml(ch) {
+    const slots = getAsiSlots(ch);
+    const choices = getAsiChoices(ch);
+    if (!slots.length) return '';
+    const lines = slots.map(s => {
+      const c = findAsiChoice(choices, s.id);
+      if (!c) return `<div><strong>${escapeHtml(s.label)}:</strong> <span class="muted">Unclaimed</span></div>`;
+      if (c.type === 'feat') return `<div><strong>${escapeHtml(s.label)}:</strong> Feat — ${escapeHtml(c.featName || c.featId || '—')}</div>`;
+      const parts = ABS.filter(a => c.scores && c.scores[a]).map(a => `${a.toUpperCase()} +${c.scores[a]}`);
+      return `<div><strong>${escapeHtml(s.label)}:</strong> ${escapeHtml(parts.join(', ') || 'ASI')}</div>`;
+    }).join('');
+    return `<div class="cs-panel"><div class="cs-panel-title">ASI / Feat Choices</div><div class="cs-body">${lines}</div></div>`;
+  }
+
+  function featsSheetHtml(ch) {
+    const list = Array.isArray(ch.feats) ? ch.feats : [];
+    if (!list.length) return '';
+    return `<div class="cs-panel"><div class="cs-panel-title">Feats</div>
+      <ul class="trait-list compact">
+        ${list.map(f => {
+          const full = findFeat(f.id) || f;
+          const prereq = full.prerequisite ? ` <span class="muted small">(${escapeHtml(full.prerequisite)})</span>` : '';
+          return `<li><strong>${escapeHtml(full.name || f.name)}</strong>${prereq}. ${formatRichText(full.text || f.text || '')}</li>`;
+        }).join('')}
+      </ul>
+    </div>`;
+  }
+
+  function resourcesSheetHtml(ch, opts = {}) {
+    const res = classResourcesForCharacter(ch);
+    if (!res.length) return '';
+    const used = ch.resourceUsed && typeof ch.resourceUsed === 'object' ? ch.resourceUsed : {};
+    const compact = !!opts.compact;
+    const pills = res.map(r => {
+      const u = used[r.id] != null ? Number(used[r.id]) : 0;
+      const remaining = Math.max(0, (r.max >= 99 ? r.max : r.max) - u);
+      const showMax = r.max >= 99 ? '∞' : String(r.max);
+      const showRem = r.max >= 99 ? (u ? String(Math.max(0, 99 - u)) : '∞') : String(Math.max(0, r.max - u));
+      // Display remaining / max (more intuitive than used/max for combat)
+      const left = r.max >= 99 ? '∞' : Math.max(0, r.max - u);
+      return `<div class="cs-resource-pill" title="${escapeAttr((r.className ? r.className + ' · ' : '') + (r.recover || ''))}">
+        <div class="cs-res-name">${escapeHtml(r.label)}</div>
+        <div class="cs-res-val"><span class="cs-res-left">${left}</span><span class="cs-res-sep">/</span><span class="cs-res-max">${showMax}</span></div>
+        <div class="cs-res-sub muted small">${escapeHtml(r.className || '')}${r.recover ? ' · ' + escapeHtml(r.recover) : ''}</div>
+      </div>`;
+    }).join('');
+    if (compact) {
+      return `<div class="cs-resource-bar cs-resource-bar-compact">${pills}</div>`;
+    }
+    return `<div class="cs-panel cs-resources-panel">
+      <div class="cs-panel-title">Class Resources</div>
+      <p class="muted small" style="margin:0 0 0.35rem">Remaining / Max (tracked from Edit sheet). Short Rest: Ki, Channel Divinity, Wild Shape, Superiority, Second Wind… · Long Rest: Rage, Sorcery, Lunar, Lay on Hands…</p>
+      <div class="cs-resource-bar">${pills}</div>
+    </div>`;
+  }
+
+  function resourcesEditorHtml(ch) {
+    const res = classResourcesForCharacter(ch);
+    if (!res.length) return '';
+    const used = ch.resourceUsed && typeof ch.resourceUsed === 'object' ? ch.resourceUsed : {};
+    return `<div class="sheet-section" id="m-resources-section">
+      <label class="section-label">Class Resources / Charges</label>
+      <p class="muted small">Track <strong>used</strong> points. View sheet shows remaining. Multiclass lists every pool (Ki, Lunar Charges, Rage, Blood Maledict, etc.).</p>
+      <div class="resource-track">
+        ${res.map(r => {
+          const u = used[r.id] != null ? used[r.id] : 0;
+          const maxLabel = r.max >= 99 ? '∞' : r.max;
+          return `<div class="res-stepper" data-res="${escapeAttr(r.id)}" data-max="${r.max >= 99 ? 99 : r.max}" title="${escapeAttr((r.className || '') + ' · ' + (r.recover || ''))}">
+            <span class="res-label">${escapeHtml(r.label)}${r.className ? ' <span class="muted">(' + escapeHtml(r.className) + ')</span>' : ''}</span>
+            <button type="button" class="res-dec">−</button>
+            <span class="res-val">${u}</span>
+            <span class="res-max">used / ${maxLabel}</span>
+            <button type="button" class="res-inc">+</button>
+            <input type="hidden" class="m-resource" data-res="${escapeAttr(r.id)}" value="${u}" />
+            <span class="muted small">${escapeHtml(r.recover || '')}</span>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+  }
+
+  function collectResourcesFromForm() {
+    const used = {};
+    document.querySelectorAll('.m-resource').forEach(inp => {
+      used[inp.dataset.res] = clamp(parseInt(inp.value, 10) || 0, 0, 99);
+    });
+    return used;
+  }
+
+  function abilityRowHtml(prefix, ch) {
+    const raceBon = getRaceBonuses(ch.race || '');
+    // Interpret stored scores as totals; derive display base = total - racial (min 8)
+    return ABS.map(k => {
+      const label = k.toUpperCase();
+      const total = Number(ch[k]) || 10;
+      const bon = raceBon[k] || 0;
+      const base = Math.max(3, total - bon);
+      return `<div class="ability-box" data-ab="${k}">
+        <label class="small">${label}</label>
+        <input type="number" id="${prefix}-${k}" min="3" max="20" value="${base}" class="ability-score" data-ab="${k}" data-base="1" title="Base score (before racial bonus)" />
+        <div class="ability-bonus-line"><span class="racial-bon" id="${prefix}-rbon-${k}">${bon ? '+' + bon : '—'}</span></div>
+        <span class="ability-total" id="${prefix}-total-${k}">${total}</span>
+        <span class="ability-mod" id="${prefix}-mod-${k}">${modStr(total)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function getPhbSkills() {
+    return (typeof window !== 'undefined' && window.PHB_SKILLS) ? window.PHB_SKILLS : [];
+  }
+
+  function findPhbClass(name) {
+    if (!name) return null;
+    const n = String(name).toLowerCase();
+    return getPhbClasses().find(c => c.name.toLowerCase() === n) || null;
+  }
+
+  function classOptionsHtml(selected) {
+    const classes = getPhbClasses();
+    const core = classes.filter(c => !c.setting);
+    const dsc = classes.filter(c => c.setting);
+    let html = `<option value="">— Select class —</option>`;
+    html += `<optgroup label="Core Classes">`;
+    core.forEach(c => {
+      html += `<option value="${escapeAttr(c.name)}" ${selected === c.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+    });
+    html += `</optgroup><optgroup label="Dark Sun Chronicles">`;
+    dsc.forEach(c => {
+      html += `<option value="${escapeAttr(c.name)}" ${selected === c.name ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+    });
+    html += `</optgroup>`;
+    if (selected && !classes.some(c => c.name === selected)) {
+      html += `<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)} (custom)</option>`;
+    }
+    return html;
+  }
+
+  function subclassUnlockLevel(className) {
+    const n = String(className || '');
+    const map = {
+      'Barbarian': 3, 'Bard': 3, 'Cleric': 1, 'Druid': 2, 'Fighter': 3,
+      'Monk': 3, 'Paladin': 3, 'Ranger': 3, 'Rogue': 3, 'Sorcerer': 1,
+      'Warlock': 3,  // 2024 PHB: subclass at 3 (was 1 in 2014) 'Wizard': 2, 'Artificer': 3, 'Bloodhunter': 3,
+      'Moon Guardian': 3, 'Ghostblade': 3, 'Shadowblade': 3
+    };
+    return map[n] != null ? map[n] : 3;
+  }
+
+  function raceCategory(r) {
+    if (isDscRaceStrict(r)) return 'dsc';
+    if (isOriginal5eRace(r)) return 'original';
+    const src = String(r.source || '').toLowerCase();
+    const world = String(r.world || '').toLowerCase();
+    if (r.group === 'Imported' || r.dsc === false) return 'imported';
+    if (/custom|agp|imported|aurora|homebrew/i.test(src)) return 'imported';
+    // Unmarked built-in races without Eldoria world → Original 5e
+    if (!world && (!src || /phb|srd|basic/i.test(src))) return 'original';
+    return 'imported';
+  }
+
+  function isPlayerSheetLocked(ch) {
+    if (!isPlayerApp()) return false;
+    return !!(ch && (ch.playerSheetLocked || ch.sheetLocked));
+  }
+
+  function validateCharacterForLock(ch, formData) {
+    const missing = [];
+    const d = formData || ch || {};
+    if (!(d.name || '').trim()) missing.push('Character Name');
+    if (!(d.race || '').trim()) missing.push('Race / Origin');
+    const classes = Array.isArray(d.classes) ? d.classes : (typeof normalizeClassLevels === 'function' ? normalizeClassLevels(d) : []);
+    if (!classes.length || !(classes[0]?.name || '').trim()) missing.push('Class');
+    // Ability scores present (not soft-lock on ASI)
+    let scoresOk = true;
+    (typeof ABS !== 'undefined' ? ABS : ['str','dex','con','int','wis','cha']).forEach(a => {
+      const v = Number(d[a]);
+      if (!v || v < 3) scoresOk = false;
+    });
+    if (!scoresOk) missing.push('Ability Scores (all six)');
+    return missing;
+  }
+
+  function isDscRace(r) {
+    if (!r) return false;
+    if (r.dsc === true || r.group === 'DSC') return true;
+    const src = String(r.source || '').toLowerCase();
+    const world = String(r.world || '').toLowerCase();
+    const dscWorlds = ['luminaris','umbraria','eternum','solara','aetheria','harmonia','celestia','eldoria'];
+    if (dscWorlds.includes(world)) return true;
+    if (/custom|agp|imported|aurora|unearthed|reddit|kobold/i.test(src)) return false;
+    if (/phb|player|dsc|dark sun|basic rules|srd/i.test(src)) return true;
+    // Core list entries without import source
+    if (!src || src === '—') return true;
+    return false;
+  }
+
+  function raceOptionsHtml(selected) {
+    const races = getPhbRaces();
+    const dsc = [], original = [], imported = [];
+    races.forEach(r => {
+      const cat = (typeof raceCategory === 'function') ? raceCategory(r) : (isDscRace(r) ? 'dsc' : 'imported');
+      if (cat === 'dsc') dsc.push(r);
+      else if (cat === 'original') original.push(r);
+      else imported.push(r);
+    });
+    const mk = (r) => `<option value="${escapeAttr(r.name)}" ${r.name === selected ? 'selected' : ''}>${escapeHtml(r.name)}${r.world ? ' (' + escapeHtml(r.world) + ')' : ''}</option>`;
+    let html = `<option value="">— Choose race —</option>`;
+    if (dsc.length) html += `<optgroup label="DSC Races">${dsc.map(mk).join('')}</optgroup>`;
+    if (original.length) html += `<optgroup label="Original 5e Races">${original.map(mk).join('')}</optgroup>`;
+    if (imported.length) html += `<optgroup label="Homebrew / Imported">${imported.map(mk).join('')}</optgroup>`;
+    if (selected && !races.some(r => r.name === selected)) {
+      html += `<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)}</option>`;
+    }
+    return html;
+  }
+
+  function skillPickerHtml(className, selectedSkills, opts) {
+    opts = opts || {};
+    const locked = !!opts.locked;
+    // Multiclass: pass classNames array or read from form
+    let classNames = opts.classNames;
+    if (!classNames || !classNames.length) {
+      if (typeof readMulticlassFromForm === 'function') {
+        try {
+          const list = readMulticlassFromForm();
+          if (list && list.length) classNames = list.map(c => c.name).filter(Boolean);
+        } catch (e) {}
+      }
+    }
+    if (!classNames || !classNames.length) {
+      classNames = className ? [className] : [];
+    }
+    const all = getPhbSkills();
+    const selected = new Set((selectedSkills || []).map(s => String(s).toLowerCase()));
+    let choose = 0;
+    let allowedSet = null; // null = any
+    const notes = [];
+    classNames.forEach((cn, i) => {
+      const cls = findPhbClass(cn);
+      if (!cls) return;
+      const n = cls.skillsChoose || 2;
+      choose += n;
+      notes.push(`${cn}: ${n}`);
+      if (cls.skills === 'Any') {
+        /* keep any */
+      } else if (Array.isArray(cls.skills)) {
+        if (allowedSet === null) allowedSet = new Set();
+        // If previous was Any (allowedSet still null from only Any classes), handle:
+        cls.skills.forEach(s => allowedSet.add(String(s).toLowerCase()));
+      }
+    });
+    // If any class is Any, allow all skills
+    const anyClass = classNames.some(cn => {
+      const cls = findPhbClass(cn);
+      return cls && cls.skills === 'Any';
+    });
+    if (anyClass) allowedSet = null;
+    if (!choose) choose = 2;
+    let allowed = all;
+    if (allowedSet) {
+      allowed = all.filter(s => allowedSet.has(s.name.toLowerCase()));
+    }
+    return `
+      <div class="skill-picker" data-choose="${choose}" data-locked="${locked ? '1' : '0'}">
+        <p class="muted small">Choose <strong>${choose}</strong> skill${choose > 1 ? 's' : ''} total${notes.length > 1 ? ' <span class="muted">(' + escapeHtml(notes.join(' + ')) + ')</span>' : ''}. Selected: <span class="skill-count">0</span>/${choose}</p>
+        <div class="skill-grid">
+          ${allowed.map(s => `
+            <label class="skill-chip" title="${escapeAttr((s.desc || '') + ' (' + (s.ability || '') + ')')}">
+              <input type="checkbox" class="m-skill-cb" value="${escapeAttr(s.name)}" ${selected.has(s.name.toLowerCase()) ? 'checked' : ''} ${locked ? 'disabled' : ''} />
+              <span>${escapeHtml(s.name)}</span>
+            </label>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function refreshSkillsForPrimaryClass(className) {
+    const skillBox = document.getElementById('m-skill-picker');
+    if (!skillBox) return;
+    const names = (typeof readMulticlassFromForm === 'function')
+      ? readMulticlassFromForm().map(c => c.name).filter(Boolean)
+      : (className ? [className] : []);
+    const prevSkills = [...document.querySelectorAll('.m-skill-cb:checked')].map(cb => cb.value);
+    skillBox.innerHTML = skillPickerHtml(names[0] || className || '', prevSkills, { classNames: names });
+    if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
+  }
+
+  function wireSkillPickerLimits() {
+    document.querySelectorAll('.skill-picker').forEach(picker => {
+      const max = parseInt(picker.dataset.choose, 10) || 2;
+      const locked = picker.dataset.locked === '1';
+      const boxes = [...picker.querySelectorAll('.m-skill-cb')];
+      // Clone to drop old listeners by replacing nodes
+      boxes.forEach(b => {
+        const n = b.cloneNode(true);
+        b.parentNode.replaceChild(n, b);
+      });
+      const fresh = [...picker.querySelectorAll('.m-skill-cb')];
+      function sync() {
+        if (locked) {
+          fresh.forEach(b => { b.disabled = true; });
+          const countEl = picker.querySelector('.skill-count');
+          if (countEl) countEl.textContent = String(fresh.filter(b => b.checked).length);
+          return;
+        }
+        let checked = fresh.filter(b => b.checked);
+        // If over limit (e.g. after class change), uncheck from the end
+        if (checked.length > max) {
+          checked.slice(max).forEach(b => { b.checked = false; });
+          checked = fresh.filter(b => b.checked);
+        }
+        const now = checked.length;
+        const countEl = picker.querySelector('.skill-count');
+        if (countEl) countEl.textContent = String(now);
+        fresh.forEach(b => {
+          b.disabled = !b.checked && now >= max;
+        });
+      }
+      fresh.forEach(b => b.addEventListener('change', sync));
+      sync();
+    });
+  }
+
+  function getClassAbilities(className) {
+    const all = (typeof window !== 'undefined' && window.CLASS_ABILITIES) ? window.CLASS_ABILITIES : {};
+    return all[className] || [];
+  }
+
+  function progressionTableHtml(className) {
+    const cls = findPhbClass(className);
+    if (!cls) return '<p class="muted small">Select a class to view its progression and abilities.</p>';
+    const rows = (cls.progression || []).map(([lvl, feat]) =>
+      `<tr><td>${lvl}</td><td>${escapeHtml(feat)}</td></tr>`).join('');
+    const abilities = getClassAbilities(className);
+    const abilityHtml = abilities.length ? `
+      <div class="class-abilities">
+        <div class="detail-label">Class Abilities</div>
+        <ul class="trait-list">
+          ${abilities.map(a => `<li><strong>L${a.lvl} — ${escapeHtml(a.name)}.</strong> ${formatRichText(a.text)}</li>`).join('')}
+        </ul>
+      </div>` : '';
+    return `
+      <div class="class-summary">
+        <p><strong>${escapeHtml(cls.name)}</strong> — ${escapeHtml(cls.summary || '')}</p>
+        <p class="muted small">Hit Die ${cls.hitDie} · Primary ${escapeHtml(cls.primary)} · Saves ${escapeHtml(cls.saves)} · Armor: ${escapeHtml(cls.armor || '')}${cls.weapons ? ' · Weapons: ' + escapeHtml(cls.weapons) : ''}</p>
+        ${cls.skills ? `<p class="muted small">Skills: choose ${cls.skillsChoose || '?'} from ${cls.skills === 'Any' ? 'any' : (Array.isArray(cls.skills) ? cls.skills.join(', ') : cls.skills)}</p>` : ''}
+      </div>
+      <table class="prog-table">
+        <thead><tr><th>Level</th><th>Features</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      ${abilityHtml}`;
+  }
+
+  function multiclassProgressionHtml(ch) {
+    const list = normalizeClassLevels(ch);
+    if (!list.length) {
+      return progressionTableHtml(ch.class || '');
+    }
+    return list.map(c => {
+      const sub = c.subclass ? ` <span class="muted small">(${escapeHtml(c.subclass)})</span>` : '';
+      return `<div class="mc-prog-block" style="margin-bottom:1rem">
+        <h4 class="section-label" style="margin-bottom:0.35rem">${escapeHtml(c.name)} ${c.level}${sub}</h4>
+        ${progressionTableHtml(c.name)}
+      </div>`;
+    }).join('');
+  }
+
+  function findMoonPath(nameOrId) {
+    if (!nameOrId) return null;
+    const n = String(nameOrId).toLowerCase();
+    return getMoonPaths().find(p => p.id === n || p.name.toLowerCase() === n || p.world.toLowerCase() === n) || null;
+  }
+
+  function moonPathOptionsHtml(selected) {
+    let html = `<option value="">— Choose Moon Path —</option>`;
+    getMoonPaths().forEach(p => {
+      const sel = (selected === p.name || selected === p.id || selected === p.world) ? 'selected' : '';
+      html += `<option value="${escapeAttr(p.name)}" ${sel}>${escapeHtml(p.name)}</option>`;
+    });
+    return html;
+  }
+
+  function formatAttackBonus(mod, prof) {
+    const t = mod + prof;
+    return t >= 0 ? `+${t}` : `${t}`;
+  }
+
+  function cantripDiceForLevel(level) {
+    if (level >= 17) return '4d';
+    if (level >= 11) return '3d';
+    if (level >= 5) return '2d';
+    return '1d';
+  }
+
+  function buildAttacksForClass(className, level, scores, profBonus) {
+    const table = (window.CLASS_ATTACKS || {})[className];
+    if (!table) return '';
+    const lvl = clamp(Number(level) || 1, 1, 20);
+    const pb = Number(profBonus) || (window.PHB_PROF_BY_LEVEL ? window.PHB_PROF_BY_LEVEL[lvl] : 2);
+    const str = abilityModNum(scores.str);
+    const dex = abilityModNum(scores.dex);
+    const int = abilityModNum(scores.int);
+    const wis = abilityModNum(scores.wis);
+    const cha = abilityModNum(scores.cha);
+    let atkMod = str;
+    let style = table.style || 'str_melee';
+    if (style.includes('dex')) atkMod = dex;
+    if (style.includes('wis')) atkMod = Math.max(str, wis);
+    if (style === 'wis_spell') atkMod = wis;
+    if (style === 'cha_spell') atkMod = cha;
+    if (style === 'int_spell') atkMod = int;
+    if (style === 'wis_hybrid') atkMod = Math.max(str, dex);
+    if (style === 'dex_ranged') atkMod = dex;
+
+    const lines = [];
+    (table.weapons || []).forEach(([name, dice, dtype], idx) => {
+      const dmgMod = atkMod;
+      const dmgStr = dmgMod >= 0 ? `${dice}+${dmgMod}` : `${dice}${dmgMod}`;
+      lines.push(`${name}: ${formatAttackBonus(atkMod, pb)} to hit, ${dmgStr} ${dtype}`);
+    });
+    if (table.cantrip) {
+      const c = table.cantrip;
+      // scale dice if pattern like 1d10
+      let scaled = c;
+      const m = c.match(/(\d+)d(\d+)/);
+      if (m && (style.includes('spell') || className === 'Warlock' || className === 'Sorcerer' || className === 'Wizard' || className === 'Cleric' || className === 'Druid' || className === 'Bard')) {
+        const n = cantripDiceForLevel(lvl).replace('d','');
+        scaled = c.replace(/(\d+)d(\d+)/, `${cantripDiceForLevel(lvl)}${m[2]}`);
+      }
+      const spellMod = style.includes('cha') ? cha : style.includes('int') ? int : style.includes('wis') ? wis : atkMod;
+      if (/to hit|attack/i.test(scaled) || /Bolt|Blast|Flame/.test(scaled)) {
+        lines.push(`${scaled.split('(')[0].trim()}: ${formatAttackBonus(spellMod, pb)} to hit (${scaled.includes('(') ? scaled.slice(scaled.indexOf('(')+1).replace(')','') : 'see PHB'})`);
+      } else {
+        lines.push(scaled + ` [DC ${8 + pb + spellMod}]`);
+      }
+    }
+    if (table.note) lines.push(`Note: ${table.note}`);
+    // Extra Attack note
+    if (lvl >= 5 && ['Barbarian','Fighter','Paladin','Ranger','Monk','Moon Guardian','Bloodhunter','Ghostblade'].includes(className)) {
+      lines.push(lvl >= 20 && className === 'Fighter' ? 'Extra Attack (3)' : lvl >= 11 && className === 'Fighter' ? 'Extra Attack (2)' : 'Extra Attack (2 attacks)');
+    }
+    if (className === 'Rogue' || className === 'Shadowblade') {
+      const sa = Math.ceil(lvl / 2);
+      lines.push(`Sneak Attack: ${sa}d6 when eligible`);
+    }
+    if (className === 'Moon Guardian' && lvl >= 2) {
+      lines.push(`Spell save DC ${8 + pb + wis}; Spell attack ${formatAttackBonus(wis, pb)}`);
+      lines.push('Moonlight Infusion: spend Lunar Charges (see class features)');
+    }
+    return lines.join('\n');
+  }
+
+  function mergeCharacterFormExtras(base) {
+    if (!window.DSCExtensions || typeof window.DSCExtensions.collectCharacterExtras !== 'function') return base;
+    try {
+      const ex = window.DSCExtensions.collectCharacterExtras();
+      let next = { ...base, ...ex };
+      if (ex && arguments[1] === 'long' || (typeof event === 'undefined' && false)) {}
+      // Apply rest if buttons set dataset
+      const rest = document.getElementById('m-char-extras')?.dataset?.rest;
+      if (rest === 'short') next = window.DSCExtensions.applyShortRest(next);
+      if (rest === 'long') next = window.DSCExtensions.applyLongRest(next);
+      return next;
+    } catch (e) { return base; }
+  }
+
+  function getSpellLibrary() {
+    return (typeof window !== 'undefined' && window.SPELLS) ? window.SPELLS : [];
+  }
+
+  function findSpell(idOrName) {
+    const lib = getSpellLibrary();
+    const q = String(idOrName || '').toLowerCase();
+    return lib.find(s => s.id === q || s.name.toLowerCase() === q) || null;
+  }
+
+  function ensureMoonGuardianSpellList() {
+    const lib = (typeof window !== 'undefined' && Array.isArray(window.SPELLS)) ? window.SPELLS : [];
+    if (!lib.length) return 0;
+    const norm = (s) => String(s || '').toLowerCase().replace(/[''`´]/g, '').replace(/\s+/g, ' ').trim();
+    const want = new Set(MOON_GUARDIAN_SPELL_NAMES.map(norm));
+    let n = 0;
+    // Index by normalized name for fast match
+    const byName = new Map();
+    lib.forEach(sp => {
+      if (sp && sp.name) byName.set(norm(sp.name), sp);
+    });
+    want.forEach(key => {
+      const sp = byName.get(key);
+      if (!sp) return;
+      if (!Array.isArray(sp.classes)) sp.classes = [];
+      // Normalize class tags to title case for matching
+      if (!sp.classes.some(c => String(c).toLowerCase() === 'moon guardian')) {
+        sp.classes.push('Moon Guardian');
+        n++;
+      }
+    });
+    return n;
+  }
+
+  function spellsForClasses(classNames) {
+    // Always re-tag MG list (Open5e merge can replace SPELLS)
+    try { ensureMoonGuardianSpellList(); } catch (e) {}
+    const lib = getSpellLibrary();
+    const names = (Array.isArray(classNames) ? classNames : [classNames])
+      .map(n => String(n || '').trim())
+      .filter(Boolean);
+    if (!names.length) return lib.slice();
+    const setLower = new Set(names.map(n => n.toLowerCase()));
+    const isMG = setLower.has('moon guardian');
+
+    let list = lib.filter(s => {
+      const sc = s.classes || [];
+      if (!sc.length) return false;
+      return sc.some(c => setLower.has(String(c).toLowerCase()));
+    });
+
+    // Fallback: if MG selected and still empty, match by spell name list
+    if (isMG && !list.length) {
+      const norm = (s) => String(s || '').toLowerCase().replace(/[''`´]/g, '').replace(/\s+/g, ' ').trim();
+      const want = new Set(MOON_GUARDIAN_SPELL_NAMES.map(norm));
+      list = lib.filter(s => want.has(norm(s.name)));
+      // Tag them for next time
+      list.forEach(sp => {
+        if (!Array.isArray(sp.classes)) sp.classes = [];
+        if (!sp.classes.some(c => String(c).toLowerCase() === 'moon guardian')) {
+          sp.classes.push('Moon Guardian');
+        }
+      });
+    }
+    return list;
+  }
+
+  function castingClassNamesFromForm() {
+    const list = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+    if (list.length) return list.map(c => c.name).filter(Boolean);
+    const one = $('#m-class')?.value?.trim();
+    return one ? [one] : [];
+  }
+
+  function characterFromSpellForm() {
+    const list = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+    const primary = list[0]?.name || $('#m-class')?.value || '';
+    const total = list.length
+      ? list.reduce((s, c) => s + (c.level || 0), 0)
+      : clamp(parseInt($('#m-level')?.value, 10) || 1, 1, 40);
+    return {
+      class: primary,
+      subclass: list[0]?.subclass || $('#m-subclass')?.value || '',
+      level: total || 1,
+      classes: list.length ? list : (primary ? [{ name: primary, level: total || 1, subclass: $('#m-subclass')?.value || '' }] : []),
+      spellcastingAbility: $('#m-spell-ab')?.value || defaultSpellAbility(primary),
+      spellSlotsUsed: collectSpellSlotsUsed(),
+      cantrips: $('#m-cantrips')?.value || '',
+      spells: $('#m-spells')?.value || '',
+      spellIds: ($('#m-spell-ids')?.value || '').split(',').map(s => s.trim()).filter(Boolean)
+    };
+  }
+
+  function parseKnownSpellIds(ch) {
+    if (Array.isArray(ch.spellIds) && ch.spellIds.length) return ch.spellIds.slice();
+    // recover from text lists
+    const names = []
+      .concat(String(ch.cantrips || '').split(/[\n,;]+/))
+      .concat(String(ch.spells || '').split(/[\n,;]+/))
+      .map(s => s.trim().replace(/\s*\(.*?\)\s*$/, ''))
+      .filter(Boolean);
+    const ids = [];
+    names.forEach(n => {
+      const sp = findSpell(n);
+      if (sp) ids.push(sp.id);
+    });
+    return ids;
+  }
+
+  function spellCardHtml(sp, opts = {}) {
+    if (!sp) return '';
+    const lvl = sp.level === 0
+      ? `${escapeHtml(sp.school)} Cantrip`
+      : `${sp.level}${sp.level===1?'st':sp.level===2?'nd':sp.level===3?'rd':'th'}-level ${escapeHtml(sp.school)}`;
+    const tags = [
+      sp.ritual ? 'Ritual' : '',
+      sp.concentration ? 'Concentration' : ''
+    ].filter(Boolean);
+    const desc = sp.description || sp.summary || '';
+    return `<article class="spell-card" data-spell-id="${escapeAttr(sp.id)}">
+      <div class="spell-card-banner">
+        <div class="spell-card-name">${escapeHtml(sp.name)}</div>
+        <div class="spell-card-level">${lvl}${tags.length ? ' · ' + tags.map(t => escapeHtml(t)).join(' · ') : ''}</div>
+      </div>
+      <div class="spell-card-stats">
+        <div class="spell-stat">
+          <div class="spell-stat-label">Casting Time</div>
+          <div class="spell-stat-value">${escapeHtml(sp.time || '—')}</div>
+        </div>
+        <div class="spell-stat">
+          <div class="spell-stat-label">Range</div>
+          <div class="spell-stat-value">${escapeHtml(sp.range || '—')}</div>
+        </div>
+        <div class="spell-stat">
+          <div class="spell-stat-label">Duration</div>
+          <div class="spell-stat-value">${escapeHtml(sp.duration || '—')}</div>
+        </div>
+        <div class="spell-stat">
+          <div class="spell-stat-label">Components</div>
+          <div class="spell-stat-value">${escapeHtml(sp.components || '—')}</div>
+        </div>
+      </div>
+      <div class="spell-card-desc">${escapeHtml(desc).split(String.fromCharCode(10)).join('<br>')}</div>
+      ${opts.removable ? `<div class="spell-card-actions"><button type="button" class="btn danger btn-tiny spell-remove" data-spell-id="${escapeAttr(sp.id)}">Remove</button></div>` : ''}
+    </article>`;
+  }
+
+  function abilityCardHtml(a) {
+    if (!a) return '';
+    const lvl = a.lvl != null ? `Level ${a.lvl}` : (a.level != null ? `Level ${a.level}` : '');
+    const src = a.source || a.className || '';
+    const subtitle = [lvl, src].filter(Boolean).join(' · ');
+    const uses = a.uses != null ? String(a.uses) : (a.max != null ? `${a.remaining != null ? a.remaining : a.max} / ${a.max}` : '');
+    const recover = a.recover || a.recovery || '';
+    return `<article class="ability-card spell-card">
+      <div class="spell-card-banner">
+        <div class="spell-card-name">${escapeHtml(a.name || 'Ability')}</div>
+        <div class="spell-card-level">${escapeHtml(subtitle || 'Class Feature')}</div>
+      </div>
+      <div class="spell-card-stats">
+        ${uses ? `<div class="spell-stat"><div class="spell-stat-label">Uses</div><div class="spell-stat-value">${escapeHtml(uses)}</div></div>` : ''}
+        ${recover ? `<div class="spell-stat"><div class="spell-stat-label">Recovery</div><div class="spell-stat-value">${escapeHtml(recover)}</div></div>` : ''}
+        ${a.action ? `<div class="spell-stat"><div class="spell-stat-label">Action</div><div class="spell-stat-value">${escapeHtml(a.action)}</div></div>` : ''}
+        ${a.range ? `<div class="spell-stat"><div class="spell-stat-label">Range</div><div class="spell-stat-value">${escapeHtml(a.range)}</div></div>` : ''}
+      </div>
+      <div class="spell-card-desc">${escapeHtml(a.text || a.description || '').split(String.fromCharCode(10)).join('<br>')}</div>
+    </article>`;
+  }
+
+  function combatAbilityCardsHtml(ch) {
+    const list = normalizeClassLevels(ch);
+    const abilities = (typeof window !== 'undefined' && window.CLASS_ABILITIES) ? window.CLASS_ABILITIES : {};
+    const used = ch.resourceUsed && typeof ch.resourceUsed === 'object' ? ch.resourceUsed : {};
+    const cards = [];
+
+    // Resource pools as ability cards first (Ki, etc.)
+    (typeof classResourcesForCharacter === 'function' ? classResourcesForCharacter(ch) : []).forEach(r => {
+      const u = used[r.id] != null ? Number(used[r.id]) : 0;
+      const left = r.max >= 99 ? '∞' : Math.max(0, r.max - u);
+      const maxL = r.max >= 99 ? '∞' : String(r.max);
+      cards.push({
+        name: r.label,
+        source: r.className || 'Resource',
+        uses: `${left} / ${maxL}`,
+        remaining: left,
+        max: r.max,
+        recover: r.recover,
+        text: `${r.label} pool for ${r.className || 'class'}. Remaining shown as current / max.`
+      });
+    });
+
+    // Class features up to each class level (combat-relevant + all detailed)
+    list.forEach(c => {
+      (abilities[c.name] || []).filter(a => (a.lvl || 0) <= (c.level || 1)).forEach(a => {
+        cards.push({
+          name: a.name,
+          lvl: a.lvl,
+          source: `${c.name} ${c.level}`,
+          text: (typeof resolveFeaturePlaceholders === 'function' ? resolveFeaturePlaceholders(a.text || '', ch) : (a.text || ''))
+        });
+      });
+      // Subclass / path features (custom pack + Moon Paths)
+      const sub = findSubclass(c.name, c.subclass || (c.name === primaryClassName(ch) ? ch.subclass : ''));
+      if (sub && Array.isArray(sub.features)) {
+        sub.features.filter(f => (f.lvl || 0) <= (c.level || 1)).forEach(f => {
+          cards.push({
+            name: f.name,
+            lvl: f.lvl,
+            source: sub.name,
+            text: f.text || ''
+          });
+        });
+      } else if (c.name === 'Moon Guardian') {
+        const path = findMoonPath(c.subclass || ch.subclass);
+        if (path) {
+          (path.features || []).filter(f => f.lvl <= c.level).forEach(f => {
+            cards.push({
+              name: f.name,
+              lvl: f.lvl,
+              source: path.name,
+              text: f.text || ''
+            });
+          });
+        }
+      }
+    });
+
+    // Feats as cards
+    (Array.isArray(ch.feats) ? ch.feats : []).forEach(f => {
+      const full = (typeof findFeat === 'function' ? findFeat(f.id) : null) || f;
+      cards.push({
+        name: full.name || f.name,
+        source: 'Feat',
+        text: full.text || f.text || ''
+      });
+    });
+
+    if (!cards.length) return '';
+    return `<div class="cs-panel"><div class="cs-panel-title">Ability Cards</div>
+      <p class="muted small">Class resources, features, path abilities, and feats — same card style as spells.</p>
+      <div class="spell-card-grid ability-card-grid">${cards.map(a => { a.text = expandTemplatePlaceholders(a.text || '', ch); return abilityCardHtml(a); }).join('')}</div>
+    </div>`;
+  }
+
+  function spellSheetCardsHtml(ch) {
+    const ids = parseKnownSpellIds(ch);
+    if (!ids.length) return '';
+    const cards = ids.map(id => findSpell(id)).filter(Boolean)
+      .sort((a,b) => a.level - b.level || a.name.localeCompare(b.name))
+      .map(sp => spellCardHtml(sp));
+    if (!cards.length) return '';
+    return `<div class="cs-panel"><div class="cs-panel-title">Spell Cards</div>
+      <div class="spell-card-grid">${cards.join('')}</div></div>`;
+  }
+
+  function expandTemplatePlaceholders(text, ch) {
+    if (!text) return '';
+    let s = String(text);
+    const pb = Number(ch && ch.profBonus) || 2;
+    const mod = (ab) => {
+      if (!ch) return 0;
+      const v = Number(ch[ab]) || 10;
+      return Math.floor((v - 10) / 2);
+    };
+    const dc = (ab) => 8 + pb + mod(ab);
+    const map = {
+      'wild surge:dc': () => String(dc('con')),
+      'ki:dc': () => String(dc('wis')),
+      'spellcasting:dc': () => {
+        const ab = (ch && ch.spellcastingAbility || 'int').toLowerCase().slice(0, 3);
+        const key = ab === 'cha' ? 'cha' : ab === 'wis' ? 'wis' : 'int';
+        return String(dc(key));
+      },
+      'spellcasting:dc:int': () => String(dc('int')),
+      'spellcasting:dc:wis': () => String(dc('wis')),
+      'spellcasting:dc:cha': () => String(dc('cha')),
+      'proficiency': () => String(pb),
+      'proficiency:half': () => String(Math.floor(pb / 2)),
+      'strength:modifier': () => String(mod('str')),
+      'dexterity:modifier': () => String(mod('dex')),
+      'constitution:modifier': () => String(mod('con')),
+      'intelligence:modifier': () => String(mod('int')),
+      'wisdom:modifier': () => String(mod('wis')),
+      'charisma:modifier': () => String(mod('cha')),
+      'level': () => String((ch && (totalCharacterLevel(ch) || ch.level)) || 1),
+      'martial arts:dice': () => {
+        const lvl = (normalizeClassLevels(ch).find(c => c.name === 'Monk') || {}).level || 1;
+        return lvl >= 17 ? '1d10' : lvl >= 11 ? '1d8' : lvl >= 5 ? '1d6' : '1d4';
+      },
+      'sneak-attack:die': () => {
+        const lvl = (normalizeClassLevels(ch).find(c => c.name === 'Rogue') || {}).level || 1;
+        return Math.ceil(lvl / 2) + 'd6';
+      },
+      'bardic-inspiration:dice': () => {
+        const lvl = (normalizeClassLevels(ch).find(c => c.name === 'Bard') || {}).level || 1;
+        return lvl >= 15 ? '1d12' : lvl >= 10 ? '1d10' : lvl >= 5 ? '1d8' : '1d6';
+      }
+    };
+    s = s.replace(/\{\{([^}]+)\}\}/g, (full, key) => {
+      const k = String(key).trim().toLowerCase();
+      if (map[k]) return map[k]();
+      // level:classname
+      const lm = k.match(/^level:([a-z]+)/);
+      if (lm && ch) {
+        const cls = normalizeClassLevels(ch).find(c => c.name.toLowerCase() === lm[1]);
+        return String(cls ? cls.level : 0);
+      }
+      // generic :dc with ability word
+      if (k.endsWith(':dc') || k.endsWith(' dc')) {
+        return String(dc('con'));
+      }
+      return full; // leave unknown
+    });
+    return s;
+  }
+
+  function getAllSubclasses() {
+    const list = (typeof window !== 'undefined' && Array.isArray(window.CUSTOM_SUBCLASSES))
+      ? window.CUSTOM_SUBCLASSES.slice() : [];
+    // Moon Paths as subclasses of Moon Guardian
+    if (typeof getMoonPaths === 'function') {
+      getMoonPaths().forEach(p => {
+        if (!list.some(s => s.name === p.name && s.parentClass === 'Moon Guardian')) {
+          list.push({
+            id: 'moon-' + (p.id || p.name),
+            name: p.name,
+            parentClass: 'Moon Guardian',
+            source: 'DSC',
+            summary: p.summary || '',
+            features: (p.features || []).map(f => ({ name: f.name, lvl: f.lvl, text: f.text || '' }))
+          });
+        }
+      });
+    }
+    return list;
+  }
+
+  function subclassesForClass(className) {
+    const n = String(className || '').trim().toLowerCase();
+    if (!n) return [];
+    return getAllSubclasses().filter(s => String(s.parentClass || '').toLowerCase() === n)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function findSubclass(className, subclassName) {
+    if (!subclassName) return null;
+    const list = subclassesForClass(className);
+    const q = String(subclassName).toLowerCase();
+    return list.find(s => s.name.toLowerCase() === q) ||
+      getAllSubclasses().find(s => s.name.toLowerCase() === q) || null;
+  }
+
+  function subclassOptionsHtml(className, selected, classLevel) {
+    const unlockAt = subclassUnlockLevel(className);
+    const lvl = classLevel != null && classLevel !== '' ? Number(classLevel) : 1;
+    const locked = lvl < unlockAt;
+    const cn = String(className || '').trim();
+    const isMG = cn === 'Moon Guardian';
+    // DSC Moon Guardian world-paths only (not Barbarian "Path of the Berserker" etc.)
+    const moonPathNames = new Set();
+    if (typeof getMoonPaths === 'function') {
+      (getMoonPaths() || []).forEach(p => { if (p && p.name) moonPathNames.add(String(p.name)); });
+    }
+    // Known DSC path labels even if getMoonPaths is incomplete
+    ['Path of Luna','Path of Harmonia','Path of Umbraria','Path of Aetheria','Path of Solara','Path of Eternum','Path of Celestia','Path of the Eclipse','Path of the Full Moon'].forEach(n => moonPathNames.add(n));
+
+    const subs = (typeof getAllSubclasses === 'function' ? getAllSubclasses() : [])
+      .filter(s => {
+        const parent = String(s.parentClass || '').trim();
+        if (!parent || parent.toLowerCase() !== cn.toLowerCase()) return false;
+        // Only strip DSC moon paths from non–Moon Guardian classes
+        if (!isMG && moonPathNames.has(s.name)) return false;
+        return true;
+      });
+    if (isMG) {
+      moonPathNames.forEach(name => {
+        if (!subs.some(s => s.name === name)) {
+          subs.push({ name, parentClass: 'Moon Guardian', summary: '' });
+        }
+      });
+    }
+    let selVal = selected || '';
+    // Clear only true DSC moon paths stuck on the wrong class
+    if (selVal && !isMG && moonPathNames.has(selVal)) selVal = '';
+    let html = '';
+    if (locked) {
+      html += `<option value="">— Subclass at class level ${unlockAt} —</option>`;
+    } else {
+      html += `<option value="">— Choose subclass —</option>`;
+    }
+    subs.forEach(s => {
+      const dis = locked ? 'disabled' : '';
+      const sel = (!locked && selVal && selVal === s.name) ? 'selected' : '';
+      html += `<option value="${escapeAttr(s.name)}" ${sel} ${dis}>${escapeHtml(s.name)}</option>`;
+    });
+    // Preserve legitimate custom selected values for this class
+    if (!locked && selVal && !subs.some(s => s.name === selVal)) {
+      html += `<option value="${escapeAttr(selVal)}" selected>${escapeHtml(selVal)}</option>`;
+    }
+    return html;
+  }
+
+  function getBackgroundList() {
+    const a = (window.DSCExtensions && window.DSCExtensions.BACKGROUNDS) || [];
+    const b = window.DSC_BACKGROUNDS || [];
+    const map = new Map();
+    [...a, ...b].forEach(bg => { if (bg && bg.name) map.set(bg.name.toLowerCase(), bg); });
+    return [...map.values()].sort((x,y) => x.name.localeCompare(y.name));
+  }
+
+  function primaryClassName(ch) {
+    const list = normalizeClassLevels(ch);
+    return (list[0] && list[0].name) || ch.class || '';
+  }
+
+  function checkMulticlassPrereq(className, scores) {
+    const rule = MULTICLASS_PREREQS[className];
+    if (!rule) return { ok: true, note: '' };
+    const min = rule.min || 13;
+    const val = (k) => Number(scores[k]) || 10;
+    if (rule.any) {
+      const ok = rule.any.some(a => val(a) >= min);
+      return { ok, note: ok ? '' : `Requires ${rule.any.map(a => a.toUpperCase()).join(' or ')} ${min}+` };
+    }
+    if (rule.all) {
+      const ok = rule.all.every(a => val(a) >= min);
+      return { ok, note: ok ? '' : `Requires ${rule.all.map(a => a.toUpperCase() + ' ' + min).join(' and ')}` };
+    }
+    return { ok: true, note: '' };
+  }
+
+  function multiclassEditorHtml(ch, opts = {}) {
+    const allowEpic = opts.allowEpic !== false;
+    const maxLvl = allowEpic ? 40 : 20;
+    const list = normalizeClassLevels(ch);
+    const rows = list.map((c, idx) => `
+      <div class="mc-row" data-mc-idx="${idx}">
+        <select class="mc-class" data-idx="${idx}">
+          <option value="">— Class —</option>
+          ${classOptionsHtml(c.name)}
+        </select>
+        <input type="number" class="mc-level" data-idx="${idx}" min="1" max="${maxLvl}" value="${c.level}" title="Levels in this class" />
+        <select class="mc-subclass" data-idx="${idx}">${subclassOptionsHtml(c.name, c.subclass, c.level)}</select>
+        <button type="button" class="btn ghost btn-tiny mc-remove" data-idx="${idx}" title="Remove">✕</button>
+      </div>`).join('');
+    const total = list.reduce((s, c) => s + (c.level || 0), 0);
+    return `
+      <div class="multiclass-editor" id="m-multiclass">
+        <div class="mc-toolbar">
+          <button type="button" class="btn primary btn-tiny" id="m-level-up" title="Increase a class level and unlock new ASI slots">Level Up</button>
+          <span class="muted small" id="m-mc-total">Character level: <strong>${total}</strong>${total > 20 ? ' <em>(epic)</em>' : ''}</span>
+        </div>
+        <div class="mc-head">
+          <span>Class</span><span>Lvl</span><span>Subclass</span><span></span>
+        </div>
+        <div id="m-mc-rows">${rows}</div>
+        <div class="mc-footer">
+          <button type="button" class="btn secondary btn-tiny" id="m-mc-add">+ Add class</button>
+        </div>
+        <p class="muted small">Multiclass follows PHB rules: total level sums class levels; proficiency from total level; spell slots use the multiclass caster table. ${allowEpic ? 'Levels above 20 are allowed (DM option).' : 'Max total level 20.'}</p>
+        <p class="muted small" id="m-mc-prereq"></p>
+      </div>`;
+  }
+
+  function readMulticlassFromForm() {
+    const rows = document.querySelectorAll('#m-mc-rows .mc-row');
+    const list = [];
+    rows.forEach(row => {
+      const name = row.querySelector('.mc-class')?.value?.trim() || '';
+      const level = clamp(parseInt(row.querySelector('.mc-level')?.value, 10) || 1, 1, 40);
+      const subclass = row.querySelector('.mc-subclass')?.value?.trim() || '';
+      if (name) list.push({ name, level, subclass });
+    });
+    if (!list.length) {
+      const fallback = $('#m-class')?.value?.trim();
+      if (fallback) list.push({ name: fallback, level: clamp(parseInt($('#m-level')?.value, 10) || 1, 1, 40), subclass: $('#m-subclass')?.value?.trim() || '' });
+    }
+    return list;
+  }
+
+  function wireMulticlassEditor(existing) {
+    function refreshMcProg() {
+      const box = document.getElementById('m-class-prog');
+      if (!box) return;
+      const list = readMulticlassFromForm();
+      const fake = { class: list[0]?.name || '', classes: list, level: list.reduce((s,c)=>s+(c.level||0),0) };
+      box.innerHTML = multiclassProgressionHtml(fake);
+    }
+
+    const root = $('#m-multiclass');
+    if (!root) return;
+    const allowEpic = true;
+    const maxLvl = 40;
+
+    function scoresFromForm() {
+      return {
+        str: parseInt($('#m-total-str')?.textContent, 10) || parseInt($('#m-str')?.value, 10) || 10,
+        dex: parseInt($('#m-total-dex')?.textContent, 10) || parseInt($('#m-dex')?.value, 10) || 10,
+        con: parseInt($('#m-total-con')?.textContent, 10) || parseInt($('#m-con')?.value, 10) || 10,
+        int: parseInt($('#m-total-int')?.textContent, 10) || parseInt($('#m-int')?.value, 10) || 10,
+        wis: parseInt($('#m-total-wis')?.textContent, 10) || parseInt($('#m-wis')?.value, 10) || 10,
+        cha: parseInt($('#m-total-cha')?.textContent, 10) || parseInt($('#m-cha')?.value, 10) || 10
+      };
+    }
+
+    function updateTotal() {
+      const list = readMulticlassFromForm();
+      const total = list.reduce((s, c) => s + c.level, 0) || 1;
+      const el = $('#m-mc-total');
+      if (el) el.innerHTML = `Character level: <strong>${total}</strong>${total > 20 ? ' <em>(epic)</em>' : ''}`;
+      const levelInp = $('#m-level');
+      if (levelInp) levelInp.value = total;
+      const profInp = $('#m-prof');
+      if (profInp) profInp.value = profBonusForTotalLevel(total);
+      // prereqs for secondary+ classes
+      const scores = scoresFromForm();
+      const notes = [];
+      list.forEach((c, i) => {
+        if (i === 0) return;
+        const r = checkMulticlassPrereq(c.name, scores);
+        if (!r.ok) notes.push(`${c.name}: ${r.note}`);
+      });
+      const pre = $('#m-mc-prereq');
+      if (pre) pre.textContent = notes.length ? '⚠ ' + notes.join(' · ') : (list.length > 1 ? 'Multiclass ability prerequisites look OK.' : '');
+      // sync primary class fields for legacy UI pieces
+      const primary = list[0];
+      if (primary) {
+        const cs = $('#m-class');
+        const sc = $('#m-subclass');
+        if (cs) cs.value = primary.name;
+        if (sc) {
+          sc.innerHTML = subclassOptionsHtml(primary.name, primary.subclass || '', primary.level || 1);
+          if ((primary.level || 1) >= subclassUnlockLevel(primary.name) && primary.subclass) sc.value = primary.subclass;
+        }
+        if (typeof refreshSkillsForPrimaryClass === 'function') refreshSkillsForPrimaryClass(primary.name);
+      }
+      if (typeof refreshSpellSection === 'function') refreshSpellSection();
+      if (typeof refreshSpellDc === 'function') refreshSpellDc();
+      if (typeof refreshAttacks === 'function') refreshAttacks(true);
+      if (typeof refreshMcProg === 'function') refreshMcProg();
+    }
+
+    root.addEventListener('input', (e) => {
+      if (e.target.classList.contains('mc-class')) {
+        const row = e.target.closest('.mc-row');
+        const sc = row?.querySelector('.mc-subclass');
+        if (sc) {
+          const prev = sc.value;
+          const lvl = parseInt(row?.querySelector('.mc-level')?.value, 10) || 1;
+          const newClass = e.target.value;
+          let keep = prev;
+          sc.innerHTML = subclassOptionsHtml(newClass, keep, lvl);
+          if (keep && ![...sc.options].some(o => o.value === keep)) sc.value = '';
+          // Primary class change → refresh skill picker limits
+          const idx = parseInt(e.target.dataset.idx || row?.dataset.idx || '0', 10) || 0;
+          if (typeof refreshSkillsForPrimaryClass === 'function') {
+            refreshSkillsForPrimaryClass(e.target.value);
+          }
+        }
+      }
+      if (e.target.classList.contains('mc-level')) {
+        const row = e.target.closest('.mc-row');
+        const sc = row?.querySelector('.mc-subclass');
+        const cls = row?.querySelector('.mc-class')?.value || '';
+        const prev = sc?.value || '';
+        const lvl = parseInt(e.target.value, 10) || 1;
+        if (sc) {
+          sc.innerHTML = subclassOptionsHtml(cls, prev, lvl);
+          // Clear subclass if still locked
+          if (lvl < subclassUnlockLevel(cls)) sc.value = '';
+        }
+        updateTotal();
+      } else if (e.target.classList.contains('mc-subclass') || e.target.classList.contains('mc-class')) updateTotal();
+    });
+    root.addEventListener('change', (e) => {
+      if (e.target.classList.contains('mc-class') || e.target.classList.contains('mc-level')) updateTotal();
+    });
+    root.addEventListener('click', (e) => {
+      const btn = e.target.closest('.mc-remove');
+      if (btn) {
+        const row = btn.closest('.mc-row');
+        const box = $('#m-mc-rows');
+        if (row && box && box.querySelectorAll('.mc-row').length > 1) {
+          row.remove();
+          updateTotal();
+        } else {
+          toast('Keep at least one class');
+        }
+      }
+    });
+    $('#m-mc-add')?.addEventListener('click', () => {
+      const box = $('#m-mc-rows');
+      if (!box) return;
+      const idx = box.querySelectorAll('.mc-row').length;
+      const div = document.createElement('div');
+      div.className = 'mc-row';
+      div.dataset.mcIdx = String(idx);
+      div.innerHTML = `
+        <select class="mc-class" data-idx="${idx}">
+          <option value="">— Class —</option>
+          ${classOptionsHtml('')}
+        </select>
+        <input type="number" class="mc-level" data-idx="${idx}" min="1" max="${maxLvl}" value="1" />
+        <select class="mc-subclass" data-idx="${idx}">${subclassOptionsHtml('', '')}</select>
+        <button type="button" class="btn ghost btn-tiny mc-remove" data-idx="${idx}" title="Remove">✕</button>`;
+      box.appendChild(div);
+      updateTotal();
+    });
+    updateTotal();
+  }
+
+  function defaultSpellAbility(className) {
+    const map = {
+      Bard: 'CHA', Cleric: 'WIS', Druid: 'WIS', Sorcerer: 'CHA', Wizard: 'INT',
+      Paladin: 'CHA', Ranger: 'WIS', Warlock: 'CHA', 'Moon Guardian': 'WIS'
+    };
+    return map[className] || '';
+  }
+
+  function getSpellSlotMaxes(className, level) {
+    const lvl = clamp(Number(level) || 1, 1, 20);
+    const type = getCasterType(className);
+    if (type === 'full') {
+      const row = (window.SPELL_SLOTS_FULL || [])[lvl] || [];
+      const out = {};
+      row.forEach((n, i) => { out[i + 1] = n; });
+      return out;
+    }
+    if (type === 'half') {
+      const row = (window.SPELL_SLOTS_HALF || [])[lvl] || [];
+      const out = {};
+      row.forEach((n, i) => { out[i + 1] = n; });
+      return out;
+    }
+    if (type === 'pact') {
+      const row = (window.SPELL_SLOTS_WARLOCK || [])[lvl];
+      if (!row) return {};
+      return { pactLevel: row[0], pactCount: row[1] };
+    }
+    return {};
+  }
+
+  function collectSpellSlotsUsed() {
+    const used = {};
+    try {
+      const pact = $('#m-slot-pact');
+      if (pact) used.pact = clamp(parseInt(pact.value, 10) || 0, 0, 99);
+      document.querySelectorAll('.m-slot').forEach(inp => {
+        used[inp.dataset.sl] = clamp(parseInt(inp.value, 10) || 0, 0, 99);
+      });
+    } catch (e) {}
+    return used;
+  }
+
+  function slotStepperHtml(level, used, max) {
+    return `<div class="slot-stepper" data-sl="${level}">
+      <span class="slot-label">L${level}</span>
+      <button type="button" class="slot-dec" aria-label="Decrease">−</button>
+      <span class="slot-val" data-sl="${level}">${used}</span>
+      <span class="slot-max">/ ${max}</span>
+      <button type="button" class="slot-inc" aria-label="Increase">+</button>
+      <input type="hidden" class="m-slot" data-sl="${level}" value="${used}" />
+    </div>`;
+  }
+
+  function wireSlotSteppers(root) {
+    const scope = root || document;
+    scope.querySelectorAll('.slot-stepper').forEach(el => {
+      if (el.dataset.wired) return;
+      el.dataset.wired = '1';
+      const maxFromData = parseInt(el.dataset.max || '0', 10);
+      const max = maxFromData || parseInt(el.querySelector('.slot-max')?.textContent.replace(/\D/g, '') || '0', 10) || 0;
+      const valEl = el.querySelector('.slot-val');
+      const hidden = el.querySelector('.m-slot') || el.querySelector('#m-slot-pact');
+      const set = (n) => {
+        n = Math.max(0, Math.min(max, n));
+        if (valEl) valEl.textContent = String(n);
+        if (hidden) hidden.value = String(n);
+      };
+      el.querySelector('.slot-dec')?.addEventListener('click', () => set((parseInt(valEl?.textContent, 10) || 0) - 1));
+      el.querySelector('.slot-inc')?.addEventListener('click', () => set((parseInt(valEl?.textContent, 10) || 0) + 1));
+    });
+    scope.querySelectorAll('.res-stepper').forEach(el => {
+      if (el.dataset.wired) return;
+      el.dataset.wired = '1';
+      const max = parseInt(el.dataset.max || '0', 10) || 0;
+      const valEl = el.querySelector('.res-val');
+      const hidden = el.querySelector('.m-resource');
+      const set = (n) => {
+        n = Math.max(0, Math.min(max, n));
+        if (valEl) valEl.textContent = String(n);
+        if (hidden) hidden.value = String(n);
+      };
+      el.querySelector('.res-dec')?.addEventListener('click', () => set((parseInt(valEl?.textContent, 10) || 0) - 1));
+      el.querySelector('.res-inc')?.addEventListener('click', () => set((parseInt(valEl?.textContent, 10) || 0) + 1));
+    });
+  }
+
+  function spellSlotsEditorHtml(ch) {
+    const list = normalizeClassLevels(ch);
+    const primary = primaryClassName(ch);
+    const casterLvl = multiclassCasterLevel(ch);
+    const wl = warlockLevels(ch);
+    const castingClasses = list.filter(c => {
+      const t = getCasterType(c.name);
+      return t === 'full' || t === 'half' || t === 'pact' ||
+        (['Fighter', 'Rogue'].includes(c.name) && /eldritch|arcane trickster|trickster/i.test(c.subclass || ''));
+    });
+    const multiCaster = castingClasses.length > 1 || (list.length > 1 && casterLvl > 0);
+    if (casterLvl <= 0 && wl <= 0 && getCasterType(primary) === 'none') {
+      return `<p class="muted small" id="m-spell-none">No spell slots for the current class mix. (Subclass casting can be tracked in Features.)</p>
+        <div id="m-spell-body" class="hidden"></div>`;
+    }
+    // Multiclass: PHB combined slot table from all caster levels. Single class: that class table.
+    const maxes = (multiCaster || (list.length > 1 && (casterLvl > 0 || wl > 0)))
+      ? getMulticlassSpellSlotMaxes(ch)
+      : getSpellSlotMaxes(primary, (list.find(c => c.name === primary) || {}).level || totalCharacterLevel(ch));
+    const used = ch.spellSlotsUsed || {};
+    let slotsHtml = '';
+    {
+      const levels = Object.keys(maxes).map(Number).filter(n => !isNaN(n)).sort((a,b)=>a-b);
+      if (levels.length) {
+        slotsHtml += `<div class="spell-slots-row">${levels.map(sl => {
+          const max = maxes[sl];
+          const u = used[sl] != null ? used[sl] : 0;
+          return slotStepperHtml(sl, u, max);
+        }).join('')}</div>`;
+      }
+      if (maxes.pactLevel) {
+        const pl = maxes.pactLevel || 1;
+        const pc = maxes.pactCount || 1;
+        const u = used.pact != null ? used.pact : 0;
+        slotsHtml += `<div class="spell-slots-row">
+          <div class="slot-stepper" data-sl="pact" data-max="${pc}">
+            <span class="slot-label">Pact L${pl}</span>
+            <button type="button" class="slot-dec">−</button>
+            <span class="slot-val">${u}</span>
+            <span class="slot-max">/ ${pc}</span>
+            <button type="button" class="slot-inc">+</button>
+            <input type="hidden" id="m-slot-pact" value="${u}" />
+          </div>
+        </div>
+        <p class="muted small">Warlock pact slots recover on a Short Rest. Multiclass spell slots (above) use Long Rest.</p>`;
+      }
+      if (!slotsHtml) slotsHtml = `<p class="muted small">No spell slots at this level.</p>`;
+      if (list.length > 1 && (casterLvl > 0 || wl > 0)) {
+        const bits = castingClasses.map(c => `${c.name} ${c.level}`).join(' + ');
+        slotsHtml = `<p class="muted small">Multiclass slots from: <strong>${escapeHtml(bits || 'casters')}</strong> (caster level ${casterLvl}${wl ? ', Warlock ' + wl : ''})</p>` + slotsHtml;
+      }
+    }
+    const ab = ch.spellcastingAbility || defaultSpellAbility(ch.class);
+    return `
+      <div id="m-spell-body">
+        <div class="form-row triple">
+          <div class="field"><label>Spellcasting Ability</label>
+            <select id="m-spell-ab">
+              <option value="INT" ${ab==='INT'?'selected':''}>Intelligence</option>
+              <option value="WIS" ${ab==='WIS'?'selected':''}>Wisdom</option>
+              <option value="CHA" ${ab==='CHA'?'selected':''}>Charisma</option>
+            </select>
+          </div>
+          <div class="field"><label>Spell Save DC</label>
+            <input type="text" id="m-spell-dc" readonly value="" />
+          </div>
+          <div class="field"><label>Spell Attack</label>
+            <input type="text" id="m-spell-atk" readonly value="" />
+          </div>
+        </div>
+        <div class="field"><label>Spell Slots (used / max)</label>${slotsHtml}</div>
+        <div class="field">
+          <label>Spell Library — search &amp; add</label>
+          <div class="spell-picker">
+            <div class="form-row">
+              <div class="field"><input type="search" id="m-spell-search" placeholder="Search spells…" autocomplete="off" /></div>
+              <div class="field"><select id="m-spell-level-filter">
+                <option value="all">All levels</option>
+                <option value="0">Cantrips</option>
+                <option value="1">1st</option><option value="2">2nd</option><option value="3">3rd</option>
+                <option value="4">4th</option><option value="5">5th</option><option value="6">6th</option>
+                <option value="7">7th</option><option value="8">8th</option><option value="9">9th</option>
+              </select></div>
+            </div>
+            <div id="m-spell-results" class="spell-results"></div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Known / Prepared Spells</label>
+          <div id="m-spell-known" class="spell-known-list"></div>
+          <textarea id="m-cantrips" class="hidden">${escapeHtml(ch.cantrips || '')}</textarea>
+          <textarea id="m-spells" class="hidden">${formatRichText(ch.spells || '')}</textarea>
+          <input type="hidden" id="m-spell-ids" value="${escapeAttr((ch.spellIds || []).join(','))}" />
+        </div>
+      </div>`;
+  }
+
+  function computeSpellDcAtk(ability, scores, pb) {
+    const key = (ability || 'WIS').toLowerCase();
+    const mod = abilityModNum(scores[key] != null ? scores[key] : 10);
+    const p = Number(pb) || 2;
+    return { dc: 8 + p + mod, atk: p + mod, mod, ability: (ability || 'WIS').toUpperCase() };
+  }
+
+  function spellSheetBlock(ch) {
+    const list = normalizeClassLevels(ch);
+    const casterLvl = multiclassCasterLevel(ch);
+    const wl = warlockLevels(ch);
+    const type = getCasterType(primaryClassName(ch));
+    if (type === 'none' && casterLvl <= 0 && wl <= 0 && !(ch.spells || ch.cantrips || (ch.spellIds || []).length)) return '';
+    const ab = ch.spellcastingAbility || defaultSpellAbility(primaryClassName(ch)) || 'WIS';
+    const pb = ch.profBonus || profBonusForTotalLevel(totalCharacterLevel(ch));
+    const info = computeSpellDcAtk(ab, ch, pb);
+    const multiCaster = list.length > 1 && (casterLvl > 0 || wl > 0);
+    const maxes = multiCaster || (casterLvl > 0 && list.length > 1)
+      ? getMulticlassSpellSlotMaxes(ch)
+      : (type !== 'none'
+          ? getSpellSlotMaxes(primaryClassName(ch), (list.find(c => c.name === primaryClassName(ch)) || {}).level || ch.level || 1)
+          : getMulticlassSpellSlotMaxes(ch));
+    const used = ch.spellSlotsUsed || {};
+    let slotsLine = '';
+    const levelKeys = Object.keys(maxes).map(Number).filter(n => !isNaN(n)).sort((a,b)=>a-b);
+    if (levelKeys.length) {
+      slotsLine = levelKeys.map(sl => {
+        const u = used[sl] != null ? used[sl] : 0;
+        return `L${sl} ${u}/${maxes[sl]}`;
+      }).join(' · ');
+    }
+    if (maxes.pactLevel) {
+      const u = used.pact != null ? used.pact : 0;
+      slotsLine = (slotsLine ? slotsLine + ' · ' : '') + `Pact L${maxes.pactLevel}: ${u}/${maxes.pactCount}`;
+    }
+    const cantrips = (ch.cantrips || '').trim();
+    const spells = (ch.spells || '').trim();
+    return `
+      <div class="cs-panel">
+        <div class="cs-panel-title">Spellcasting</div>
+        <div class="cs-umb-stats">
+          <div class="cs-stat-box"><div class="cs-stat-val">${info.dc}</div><div class="cs-stat-label">Spell Save DC</div><div class="cs-stat-sub muted small">${info.ability}</div></div>
+          <div class="cs-stat-box"><div class="cs-stat-val">${info.atk >= 0 ? '+' + info.atk : info.atk}</div><div class="cs-stat-label">Spell Attack</div></div>
+        </div>
+        ${slotsLine ? `<p class="cs-body"><strong>Slots:</strong> ${escapeHtml(slotsLine)}</p>` : ''}
+        ${cantrips ? `<p class="cs-body"><strong>Cantrips:</strong> ${escapeHtml(cantrips)}</p>` : ''}
+        ${spells ? `<pre class="cs-pre">${formatRichText(spells)}</pre>` : ''}
+      </div>`;
+  }
+
+  function catalogItemToInventory(cat) {
+    return normalizeInventoryItem({
+      id: cat.id,
+      name: cat.name,
+      category: cat.category,
+      magic: cat.magic,
+      magicBonus: cat.magicBonus,
+      rarity: cat.rarity,
+      attunement: cat.attunement,
+      qty: 1,
+      equipped: cat.category === 'armor' || cat.category === 'shield' || cat.category === 'weapon',
+      armorType: cat.armorType || '',
+      acBase: cat.acBase,
+      acDexMax: cat.acDexMax,
+      acBonus: cat.acBonus || 0,
+      damage: cat.damage || '',
+      damageType: cat.damageType || '',
+      props: cat.props || '',
+      weaponType: cat.weaponType || '',
+      notes: cat.notes || '',
+      cost: cat.cost || '',
+      weight: cat.weight
+    });
+  }
+
+  function calcAcFromInventory(inventory, scores, className) {
+    const dex = abilityModNum(scores.dex != null ? scores.dex : 10);
+    const con = abilityModNum(scores.con != null ? scores.con : 10);
+    const wis = abilityModNum(scores.wis != null ? scores.wis : 10);
+    const inv = inventory || [];
+    const armor = inv.find(i => i.equipped && i.category === 'armor');
+    const shield = inv.find(i => i.equipped && i.category === 'shield');
+    let ac;
+    if (armor && armor.acBase != null) {
+      let dexBonus = dex;
+      if (armor.acDexMax === 0) dexBonus = 0;
+      else if (armor.acDexMax != null) dexBonus = Math.min(dex, Number(armor.acDexMax));
+      ac = armor.acBase + dexBonus;
+    } else if (className === 'Barbarian') {
+      ac = 10 + dex + con;
+    } else if (className === 'Monk') {
+      ac = 10 + dex + wis;
+    } else {
+      ac = 10 + dex;
+    }
+    if (shield) ac += (shield.acBonus || 2);
+    return ac;
+  }
+
+  function inventoryWeight(inventory) {
+    return (inventory || []).reduce((s, i) => s + (Number(i.weight) || 0) * (Number(i.qty) || 1), 0);
+  }
+
+  function equipmentSearchHtml(query, category) {
+    const q = (query || '').trim().toLowerCase();
+    let list = getEquipmentList();
+    if (category && category !== 'all') {
+      if (category === 'magic') {
+        list = list.filter(e => e.magic || e.category === 'magic' || e.magicBonus || /rarity\s*:|attunement|\(\+\d+\)/i.test((e.notes || '') + (e.name || '')));
+      } else if (category === 'weapon') {
+        list = list.filter(e => e.category === 'weapon');
+      } else {
+        list = list.filter(e => e.category === category);
+      }
+    }
+    if (q) {
+      list = list.filter(e =>
+        e.name.toLowerCase().includes(q) ||
+        (e.category || '').includes(q) ||
+        (e.weaponType || '').toLowerCase().includes(q) ||
+        (e.armorType || '').toLowerCase().includes(q) ||
+        (e.notes || '').toLowerCase().includes(q) ||
+        (e.props || '').toLowerCase().includes(q) ||
+        (e.rarity || '').toLowerCase().includes(q)
+      );
+    }
+    // Prefer showing magic weapons when searching for +1/+2 or "magic"
+    list = list.slice(0, category === 'magic' || /\+\d|magic/i.test(q) ? 80 : 40);
+    if (!list.length) return '<p class="muted small">No equipment matches.</p>';
+    return `<ul class="equip-search-results">${list.map(e => {
+      const detail = e.category === 'armor'
+        ? `AC ${e.acBase}${e.acDexMax === 0 ? '' : e.acDexMax != null ? ' + Dex (max ' + e.acDexMax + ')' : ' + Dex'} · ${e.armorType}`
+        : e.category === 'shield'
+          ? `+${e.acBonus || 2} AC`
+          : e.category === 'weapon'
+            ? `${e.damage || ''} ${e.damageType || ''} · ${e.props || ''}`
+            : (e.notes || e.cost || '');
+      return `<li class="equip-result" data-equip-id="${escapeAttr(e.id)}">
+        <div class="equip-result-main"><strong>${escapeHtml(e.name)}</strong>${e.magic || e.category === 'magic' || e.magicBonus ? '<span class="equip-badge-magic">Magic</span>' : ''} <span class="muted small">${escapeHtml(e.category)}${e.rarity ? ' · ' + escapeHtml(e.rarity) : ''}${e.cost ? ' · ' + escapeHtml(e.cost) : ''}${e.damage ? ' · ' + escapeHtml(e.damage) : ''}</span></div>
+        <div class="muted small">${escapeHtml(detail)}</div>
+        <button type="button" class="btn secondary btn-tiny add-equip" data-equip-id="${escapeAttr(e.id)}">Add</button>
+      </li>`;
+    }).join('')}</ul>`;
+  }
+
+  function inventoryListHtml(inventory) {
+    const inv = inventory || [];
+    if (!inv.length) {
+      return '<p class="muted small">Inventory empty. Search equipment to add armor, weapons, potions, and gear.</p>';
+    }
+    const groups = {
+      armor: [], weapon: [], shield: [], consumable: [], gear: [], other: []
+    };
+    inv.forEach(it => {
+      const c = (it.category || 'gear').toLowerCase();
+      if (c === 'armor') groups.armor.push(it);
+      else if (c === 'weapon') groups.weapon.push(it);
+      else if (c === 'shield') groups.shield.push(it);
+      else if (c === 'consumable' || c === 'potion' || it.consumable || it.healing) groups.consumable.push(it);
+      else if (c === 'gear' || c === 'tool') groups.gear.push(it);
+      else groups.other.push(it);
+    });
+    function row(it) {
+      const tags = [];
+      if (it.healing) tags.push('healing');
+      if (it.consumable) tags.push('consumable');
+      if (it.magic) tags.push('magic');
+      if (it.attunement) tags.push('attune');
+      if (it.healDice) tags.push(it.healDice);
+      return `<li class="inv-item ${it.equipped ? 'equipped' : ''} ${it.healing ? 'inv-healing' : ''}" data-uid="${escapeAttr(it.uid)}">
+        <label class="inv-equip"><input type="checkbox" class="inv-eq" data-uid="${escapeAttr(it.uid)}" ${it.equipped ? 'checked' : ''} ${it.consumable ? 'disabled title="Consumable — use from combat"' : ''} /> ${it.consumable ? '' : 'Equip'}</label>
+        <span class="inv-name">${escapeHtml(it.name)}</span>
+        <span class="inv-meta muted small">${escapeHtml(it.category || '')}${it.damage ? ' · ' + escapeHtml(it.damage) : ''}${it.acBase != null ? ' · AC ' + it.acBase : ''}${it.acBonus ? ' · +' + it.acBonus + ' AC' : ''}${tags.length ? ' · ' + tags.join(', ') : ''}</span>
+        <input type="number" class="inv-qty" data-uid="${escapeAttr(it.uid)}" min="0" value="${it.qty}" title="Qty" />
+        <button type="button" class="btn danger btn-tiny inv-remove" data-uid="${escapeAttr(it.uid)}">✕</button>
+      </li>`;
+    }
+    function section(title, arr) {
+      if (!arr.length) return '';
+      return `<div class="inv-group"><div class="inv-group-title">${escapeHtml(title)} (${arr.length})</div><ul class="inv-list">${arr.map(row).join('')}</ul></div>`;
+    }
+    return `
+    <div class="inventory-ui">
+      ${section('Armor', groups.armor)}
+      ${section('Shields', groups.shield)}
+      ${section('Weapons', groups.weapon)}
+      ${section('Potions & Consumables', groups.consumable)}
+      ${section('Gear & Tools', groups.gear)}
+      ${section('Other', groups.other)}
+      <p class="muted small">Weight: ${inventoryWeight(inv).toFixed(1)} lb · Equip armor/shield/weapon for AC & attacks. Healing potions appear under Consumables and can be used from the combat tracker.</p>
+    </div>`;
+  }
+
+  function getRaceBonuses(raceName) {
+    const race = getPhbRaces().find(r => r.name === raceName);
+    const b = { str:0, dex:0, con:0, int:0, wis:0, cha:0 };
+    if (race && race.bonuses) {
+      ABS.forEach(a => { b[a] = Number(race.bonuses[a]) || 0; });
+    }
+    return b;
+  }
+
+  function pointBuyCost(score) {
+    const s = clamp(Number(score) || 8, 8, 15);
+    return POINT_BUY_COST[s] != null ? POINT_BUY_COST[s] : 99;
+  }
+
+  function pointBuyTotal(bases) {
+    return ABS.reduce((sum, a) => sum + pointBuyCost(bases[a]), 0);
+  }
+
+  function hitDieSides(className) {
+    const cls = findPhbClass(className);
+    if (!cls || !cls.hitDie) return 8;
+    const m = String(cls.hitDie).match(/d(\d+)/i);
+    return m ? parseInt(m[1], 10) : 8;
+  }
+
+  function suggestedHpMax(className, level, conScore) {
+    const sides = hitDieSides(className);
+    const lvl = clamp(Number(level) || 1, 1, 20);
+    const conMod = abilityModNum(conScore);
+    // Max at 1st, average rounded up each level after
+    let hp = sides + conMod;
+    const avg = Math.floor(sides / 2) + 1;
+    for (let i = 2; i <= lvl; i++) hp += avg + conMod;
+    return Math.max(1, hp);
+  }
+
+  function suggestedSpeed(raceName, className) {
+    const race = getPhbRaces().find(r => r.name === raceName);
+    let spd = (race && race.speed) ? race.speed : 30;
+    if (className === 'Monk') {/* unarmored movement not auto */}
+    return `${spd} ft.`;
+  }
+
+  function abilityTotalsFromBases(bases, raceName) {
+    const bon = getRaceBonuses(raceName);
+    const totals = {};
+    ABS.forEach(a => { totals[a] = (Number(bases[a]) || 10) + (bon[a] || 0); });
+    return totals;
+  }
+
+  function abilityMethodBarHtml(method) {
+    const m = method || 'manual';
+    return `
+      <div class="ability-method-bar">
+        <label class="method-opt"><input type="radio" name="m-ab-method" value="manual" ${m==='manual'?'checked':''}/> Manual</label>
+        <label class="method-opt"><input type="radio" name="m-ab-method" value="standard" ${m==='standard'?'checked':''}/> Standard Array</label>
+        <label class="method-opt"><input type="radio" name="m-ab-method" value="pointbuy" ${m==='pointbuy'?'checked':''}/> Point Buy (27)</label>
+        <span class="pointbuy-status muted small" id="m-pb-status"></span>
+      </div>
+      <div class="standard-array-row hidden" id="m-std-row">
+        <div class="std-pool-label muted small">Click an ability score to assign the next value (highest → lowest). Dimmed values are already used.</div>
+        <div class="std-pool" id="m-std-pool">
+          ${STANDARD_ARRAY.map(v => `<button type="button" class="std-chip" data-val="${v}" disabled>${v}</button>`).join('')}
+        </div>
+        <button type="button" class="btn secondary btn-tiny" id="m-std-reset">Reset Array</button>
+      </div>`;
+  }
+
+  function setFeatureSection(text, marker, bodyLines) {
+    const base = String(text || '');
+    // Remove existing section for this marker
+    let without = base;
+    const idx = without.indexOf(marker);
+    if (idx >= 0) {
+      let end = without.length;
+      const rest = without.slice(idx);
+      for (const m of Object.values(FEATURE_SECTION)) {
+        if (m === marker) continue;
+        const j = rest.indexOf(m, marker.length);
+        if (j > 0 && j < end - idx) end = idx + j;
+      }
+      without = (without.slice(0, idx) + without.slice(end)).trim();
+    }
+    if (!bodyLines || (Array.isArray(bodyLines) && !bodyLines.length)) {
+      return without;
+    }
+    const block = Array.isArray(bodyLines) ? [marker, ...bodyLines].join('\n') : `${marker}\n${bodyLines}`;
+    return (without ? without + '\n\n' : '') + block;
+  }
+
+  function rebuildRaceFeatureBlock(raceName) {
+    const race = getPhbRaces().find(r => r.name === raceName);
+    if (!race || !race.traits || !race.traits.length) return null;
+    const lines = [`${race.name}${race.world ? ' (' + race.world + ')' : ''}`];
+    race.traits.forEach(t => lines.push(`${t.name}: ${t.text}`));
+    return lines;
+  }
+
+  function refreshPreparedSpellCheckboxes() {
+    const wrap = document.getElementById('m-prep-spells-wrap');
+    if (!wrap) return;
+    const mode = document.getElementById('m-spell-prep-mode')?.value || 'known';
+    const preparedSet = new Set(
+      String(document.getElementById('m-prepared-spells')?.value || '')
+        .split(/[\n,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean)
+    );
+    const ids = (document.getElementById('m-spell-ids')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const names = [];
+    ids.forEach(id => {
+      const sp = typeof findSpell === 'function' ? findSpell(id) : null;
+      if (sp && sp.level > 0) names.push(sp);
+    });
+    // also from text
+    String(document.getElementById('m-spells')?.value || '').split(/[\n,;]+/).forEach(n => {
+      n = n.trim();
+      if (!n) return;
+      const sp = typeof findSpell === 'function' ? findSpell(n) : null;
+      if (sp && sp.level > 0 && !names.some(x => x.id === sp.id)) names.push(sp);
+      else if (!sp) names.push({ id: n, name: n, level: 1 });
+    });
+    const listEl = wrap.querySelector('.form-row') || wrap;
+    if (!names.length) {
+      const target = wrap.querySelector('[class*="form-row"]') || wrap;
+      // rebuild checkbox area
+    }
+    let box = document.getElementById('m-prep-checkbox-list');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'm-prep-checkbox-list';
+      box.className = 'form-row';
+      box.style.cssText = 'flex-wrap:wrap;gap:0.35rem;max-height:12rem;overflow:auto;border:1px solid rgba(255,255,255,0.08);padding:0.4rem;border-radius:6px';
+      wrap.insertBefore(box, wrap.querySelector('#m-prepared-spells') || null);
+    }
+    box.innerHTML = names.length
+      ? names.map(s => {
+          const checked = preparedSet.has(s.name.toLowerCase()) || preparedSet.has(String(s.id).toLowerCase());
+          return `<label class="checkbox-row"><input type="checkbox" class="m-prep-spell" value="${escapeAttr(s.name)}" ${checked ? 'checked' : ''} ${mode === 'known' ? 'disabled' : ''}/> <span>${escapeHtml(s.name)} <span class="muted small">(L${s.level})</span></span></label>`;
+        }).join('')
+      : '<p class="muted small">Add known spells first (Spellcasting section), then select which are prepared.</p>';
+    wrap.style.opacity = mode === 'prepared' ? '1' : '0.55';
+  }
+
+  function wireSpellPicker() {
+    const results = $('#m-spell-results');
+    const known = $('#m-spell-known');
+    const search = $('#m-spell-search');
+    const levelF = $('#m-spell-level-filter');
+    const idsEl = $('#m-spell-ids');
+    if (!known) return;
+
+    function getIds() {
+      const raw = (idsEl?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+      return raw;
+    }
+    function setIds(ids) {
+      if (idsEl) idsEl.value = ids.join(',');
+      // sync text fields for export compatibility
+      const spells = ids.map(id => findSpell(id)).filter(Boolean);
+      const cantrips = spells.filter(s => s.level === 0).map(s => s.name);
+      const leveled = spells.filter(s => s.level > 0).map(s => `${s.name} (${s.level === 1 ? '1st' : s.level === 2 ? '2nd' : s.level === 3 ? '3rd' : s.level + 'th'})`);
+      if ($('#m-cantrips')) $('#m-cantrips').value = cantrips.join(', ');
+      if ($('#m-spells')) $('#m-spells').value = leveled.join('\n');
+      renderKnown();
+      if (typeof refreshPreparedSpellCheckboxes === 'function') refreshPreparedSpellCheckboxes();
+    }
+    function renderKnown() {
+      const ids = getIds();
+      if (!ids.length) {
+        known.innerHTML = '<p class="muted small">No spells selected. Search the library and click Add.</p>';
+        return;
+      }
+      known.innerHTML = `<div class="spell-card-grid">${ids.map(id => {
+        const sp = findSpell(id);
+        return sp ? spellCardHtml(sp, { removable: true }) : '';
+      }).join('')}</div>`;
+      known.querySelectorAll('.spell-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setIds(getIds().filter(id => id !== btn.dataset.spellId));
+        });
+      });
+    }
+    function refreshResults() {
+      if (!results) return;
+      const classNames = castingClassNamesFromForm();
+      const q = (search?.value || '').trim().toLowerCase();
+      const lf = levelF?.value || 'all';
+      try { ensureMoonGuardianSpellList(); } catch (e) {}
+      let list = spellsForClasses(classNames);
+      if (!list.length && classNames.some(c => /moon guardian/i.test(c))) {
+        // last resort: any spell matching MG name list
+        list = spellsForClasses(['Moon Guardian']);
+      }
+      if (lf !== 'all') list = list.filter(s => String(s.level) === lf);
+      if (q) list = list.filter(s => s.name.toLowerCase().includes(q) || (s.school || '').toLowerCase().includes(q) || (s.summary || '').toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q));
+      list = list.slice(0, 40);
+      const have = new Set(getIds());
+      if (!list.length) {
+        const hint = classNames.length
+          ? `No spells for ${classNames.join(', ')}. ${/moon guardian/i.test(classNames.join(' ')) ? 'Moon Guardian list may still be loading — try clearing search or re-open the sheet.' : 'Try another class or sync spells from Tools.'}`
+          : 'No spells match.';
+        results.innerHTML = `<p class="muted small">${hint}</p>`;
+        return;
+      }
+      results.innerHTML = `<ul class="spell-search-list">${list.map(s => {
+        const lvl = s.level === 0 ? 'Cantrip' : `L${s.level}`;
+        const added = have.has(s.id);
+        return `<li class="spell-search-item">
+          <div><strong>${escapeHtml(s.name)}</strong> <span class="muted small">${lvl} · ${escapeHtml(s.school)}</span>
+          <div class="muted small">${escapeHtml((s.description || s.summary || '').slice(0, 140))}${(s.description || s.summary || '').length > 140 ? '…' : ''}</div></div>
+          <button type="button" class="btn secondary btn-tiny spell-add" data-spell-id="${escapeAttr(s.id)}" ${added ? 'disabled' : ''}>${added ? 'Added' : 'Add'}</button>
+        </li>`;
+      }).join('')}</ul>`;
+      results.querySelectorAll('.spell-add').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.spellId;
+          const ids = getIds();
+          if (!ids.includes(id)) setIds(ids.concat(id));
+          refreshResults();
+        });
+      });
+    }
+    search?.addEventListener('input', refreshResults);
+    levelF?.addEventListener('change', refreshResults);
+    // init from character
+    if (idsEl && !idsEl.value) {
+      // try recover
+      const recovered = parseKnownSpellIds({
+        spellIds: [],
+        cantrips: $('#m-cantrips')?.value,
+        spells: $('#m-spells')?.value
+      });
+      if (recovered.length) idsEl.value = recovered.join(',');
+    }
+    renderKnown();
+    refreshResults();
+    window.__refreshSpellPicker = refreshResults;
+  }
+
+  function wireCharacterFormHelpers() {
+    const classSel = $('#m-class');
+    const levelInp = $('#m-level');
+    const profInp = $('#m-prof');
+    const raceSel = $('#m-race');
+    const worldSel = $('#m-world');
+    const skillBox = $('#m-skill-picker');
+    const progBox = $('#m-class-prog');
+    const features = $('#m-features');
+    const subclassInp = $('#m-subclass');
+    const attacksInp = $('#m-attacks');
+    const pathWrap = $('#m-moon-path-wrap');
+    const pathSel = $('#m-moon-path');
+
+    function basesFromForm() {
+      const b = {};
+      ABS.forEach(a => { b[a] = parseInt($('#m-' + a)?.value, 10) || 10; });
+      return b;
+    }
+    function scoresFromForm() {
+      return abilityTotalsFromBases(basesFromForm(), raceSel?.value || '');
+    }
+    function refreshAbilityDisplay() {
+      const raceName = raceSel?.value || '';
+      const bon = getRaceBonuses(raceName);
+      const bases = basesFromForm();
+      const totals = abilityTotalsFromBases(bases, raceName);
+      ABS.forEach(a => {
+        const rEl = $('#m-rbon-' + a);
+        const tEl = $('#m-total-' + a);
+        const mEl = $('#m-mod-' + a);
+        if (rEl) rEl.textContent = bon[a] ? '+' + bon[a] : '—';
+        if (tEl) tEl.textContent = String(totals[a]);
+        if (mEl) mEl.textContent = modStr(totals[a]);
+      });
+      // Point buy status
+      const method = document.querySelector('input[name="m-ab-method"]:checked')?.value || 'manual';
+      const pbStatus = $('#m-pb-status');
+      if (pbStatus) {
+        if (method === 'pointbuy') {
+          const spent = pointBuyTotal(bases);
+          const left = POINT_BUY_BUDGET - spent;
+          pbStatus.textContent = `Points: ${spent}/${POINT_BUY_BUDGET} (${left} left)` + (left < 0 ? ' — over budget!' : '');
+          pbStatus.classList.toggle('error-text', left < 0);
+        } else if (method === 'standard') {
+          const used = ABS.map(a => bases[a]).sort((x,y)=>y-x);
+          const ok = STANDARD_ARRAY.every((v,i) => used[i] === v);
+          pbStatus.textContent = ok ? 'Standard array assigned' : 'Assign each of 15,14,13,12,10,8 once';
+        } else {
+          pbStatus.textContent = '';
+        }
+      }
+      // Suggest HP / AC
+      const cname = classSel?.value || '';
+      const lvl = clamp(parseInt(levelInp?.value, 10) || 1, 1, 20);
+      const hpEl = $('#m-hpmax');
+      const acEl = $('#m-ac');
+      const spdEl = $('#m-speed');
+      if (hpEl && !hpEl.dataset.manual) {
+        hpEl.value = suggestedHpMax(cname, lvl, totals.con);
+        const hpCur = $('#m-hp');
+        if (hpCur && !hpCur.dataset.manual) hpCur.value = hpEl.value;
+      }
+      if (acEl && !acEl.dataset.manual) {
+        const inv = window.__draftInventory || [];
+        acEl.value = calcAcFromInventory(inv, totals, cname);
+      }
+      if (spdEl && !spdEl.dataset.manual && raceName) {
+        spdEl.value = suggestedSpeed(raceName, cname);
+      }
+      // Auto-select Shard ability from highest mental score when Umbrarian is active
+      if ($('#m-umbrarian')?.checked) {
+        const mental = [
+          { a: 'INT', v: totals.int },
+          { a: 'WIS', v: totals.wis },
+          { a: 'CHA', v: totals.cha }
+        ].sort((x, y) => y.v - x.v);
+        const sel = $('#m-umb-ability');
+        if (sel && !sel.dataset.manual) {
+          sel.value = mental[0].a;
+        }
+        const hint = $('#m-umb-hint');
+        if (hint) {
+          const pb = parseInt($('#m-prof')?.value, 10) || 2;
+          const mod = abilityModNum(mental[0].v);
+          hint.textContent = `Shard DC ${8 + pb + mod} (${mental[0].a}) · auto from highest mental score. Traits & gifts apply to Features.`;
+        }
+      }
+      if (typeof refreshSpellDc === 'function') refreshSpellDc();
+    }
+    function applyScoreMethod(method) {
+      const stdRow = $('#m-std-row');
+      if (stdRow) stdRow.classList.toggle('hidden', method !== 'standard');
+      const grid = $('#ability-grid');
+      if (grid) grid.classList.toggle('std-assign-mode', method === 'standard');
+      ABS.forEach(a => {
+        const el = $('#m-' + a);
+        if (el) el.readOnly = method === 'standard';
+      });
+      if (method === 'standard') {
+        // Do not auto-assign — clear bases so user clicks to place 15→8
+        window.__stdNextIndex = 0;
+        window.__stdAssigned = {};
+        ABS.forEach(a => {
+          const el = $('#m-' + a);
+          if (el) el.value = 8;
+        });
+        updateStdPoolUI();
+      } else if (method === 'pointbuy') {
+        ABS.forEach(a => {
+          const el = $('#m-' + a);
+          if (el) {
+            let v = parseInt(el.value, 10) || 10;
+            el.value = clamp(v, 8, 15);
+          }
+        });
+      }
+      refreshAbilityDisplay();
+      refreshAttacks(true);
+    }
+
+    function updateStdPoolUI() {
+      const assigned = window.__stdAssigned || {};
+      const usedVals = Object.values(assigned);
+      const nextIdx = window.__stdNextIndex || 0;
+      const pool = $('#m-std-pool');
+      if (pool) {
+        pool.querySelectorAll('.std-chip').forEach(chip => {
+          const v = parseInt(chip.dataset.val, 10);
+          const used = usedVals.includes(v);
+          const isNext = !used && STANDARD_ARRAY[nextIdx] === v;
+          chip.classList.toggle('used', used);
+          chip.classList.toggle('next', isNext);
+          chip.disabled = true;
+        });
+      }
+      // Make ability boxes clickable targets
+      ABS.forEach(a => {
+        const box = document.querySelector(`.ability-box[data-ab="${a}"]`);
+        if (!box) return;
+        box.classList.toggle('std-target', !(assigned[a]));
+        box.classList.toggle('std-filled', !!assigned[a]);
+      });
+      const pbStatus = $('#m-pb-status');
+      if (pbStatus) {
+        if (nextIdx >= STANDARD_ARRAY.length) pbStatus.textContent = 'Standard array complete';
+        else pbStatus.textContent = `Next: assign ${STANDARD_ARRAY[nextIdx]} — click an ability`;
+      }
+    }
+
+    function assignStdToAbility(ab) {
+      if ((document.querySelector('input[name="m-ab-method"]:checked')?.value) !== 'standard') return;
+      if (!window.__stdAssigned) window.__stdAssigned = {};
+      if (window.__stdAssigned[ab] != null) return; // already assigned
+      const idx = window.__stdNextIndex || 0;
+      if (idx >= STANDARD_ARRAY.length) return;
+      const val = STANDARD_ARRAY[idx];
+      window.__stdAssigned[ab] = val;
+      window.__stdNextIndex = idx + 1;
+      const el = $('#m-' + ab);
+      if (el) el.value = val;
+      updateStdPoolUI();
+      refreshAbilityDisplay();
+      refreshAttacks(true);
+    }
+
+    function resetStdArray() {
+      window.__stdNextIndex = 0;
+      window.__stdAssigned = {};
+      ABS.forEach(a => {
+        const el = $('#m-' + a);
+        if (el) el.value = 8;
+      });
+      updateStdPoolUI();
+      refreshAbilityDisplay();
+      refreshAttacks(true);
+    }
+
+    function refreshAttacks(force) {
+      if (!attacksInp) return;
+      if (!force && attacksInp.dataset.manual === '1' && attacksInp.value.trim()) return;
+      const cname = classSel?.value || '';
+      if (!cname) return;
+      const lvl = clamp(parseInt(levelInp?.value, 10) || 1, 1, 20);
+      const pb = parseInt(profInp?.value, 10) || (window.PHB_PROF_BY_LEVEL?.[lvl] || 2);
+      const built = buildAttacksForClass(cname, lvl, scoresFromForm(), pb);
+      if (built) {
+        attacksInp.value = built;
+        attacksInp.dataset.manual = '0';
+      }
+    }
+
+    function applyMoonPathToFeatures() {
+      if (!features || !pathSel) return;
+      const path = findMoonPath(pathSel.value);
+      if (subclassInp) {
+        subclassInp.value = path ? path.name : (subclassInp.value.startsWith('Path of') ? '' : subclassInp.value);
+      }
+      if (path && worldSel && (path.world === 'Luna' || !worldSel.value)) {
+        // Luna path does not force a world; leave world as-is unless empty is fine
+      } else if (path && worldSel && path.world && path.world !== 'Luna') {
+        worldSel.value = path.world;
+      }
+      if (!path) {
+        features.value = setFeatureSection(features.value, FEATURE_SECTION.path, null);
+        return;
+      }
+      const lvl = clamp(parseInt(levelInp?.value, 10) || 1, 1, 20);
+      const lines = [`${path.name} (${path.world}): ${path.summary}`];
+      (path.features || []).filter(f => f.lvl <= lvl).forEach(f => {
+        lines.push(`L${f.lvl} ${f.name}: ${f.text}`);
+      });
+      (path.features || []).filter(f => f.lvl > lvl).forEach(f => {
+        lines.push(`(L${f.lvl}) ${f.name}: locked until level ${f.lvl}`);
+      });
+      features.value = setFeatureSection(features.value, FEATURE_SECTION.path, lines);
+    }
+
+    function refreshRaceTraits() {
+      if (!features) return;
+      const rname = raceSel ? raceSel.value : '';
+      const race = getPhbRaces().find(r => r.name === rname);
+      if (race && race.world && worldSel && !worldSel.value) worldSel.value = race.world;
+      const lines = rebuildRaceFeatureBlock(rname);
+      features.value = setFeatureSection(features.value, FEATURE_SECTION.race, lines);
+    }
+
+
+    function refreshSpellSection() {
+      const sec = $('#m-spell-section');
+      if (!sec) return;
+      const fakeCh = characterFromSpellForm();
+      sec.innerHTML = `<label class="section-label">Spellcasting</label>${spellSlotsEditorHtml(fakeCh)}`;
+      if (typeof wireSlotSteppers === 'function') wireSlotSteppers(sec);
+      refreshSpellDc();
+      wireSpellPicker();
+    }
+
+    function refreshSpellDc() {
+      const ab = $('#m-spell-ab')?.value || defaultSpellAbility(classSel?.value || '');
+      const totals = scoresFromForm();
+      const pb = parseInt(profInp?.value, 10) || 2;
+      const info = computeSpellDcAtk(ab, totals, pb);
+      const dcEl = $('#m-spell-dc');
+      const atkEl = $('#m-spell-atk');
+      if (dcEl) dcEl.value = String(info.dc);
+      if (atkEl) atkEl.value = (info.atk >= 0 ? '+' : '') + info.atk;
+    }
+
+    function refreshClassUI() {
+      const cname = classSel ? classSel.value : '';
+      if (skillBox) {
+        const prevSkills = [...document.querySelectorAll('.m-skill-cb:checked')].map(cb => cb.value);
+        skillBox.innerHTML = skillPickerHtml(cname, prevSkills);
+        if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
+      }
+      if (progBox) {
+        const mc = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+        let html = mc.length > 1
+          ? multiclassProgressionHtml({ classes: mc, class: cname })
+          : progressionTableHtml(cname);
+        if (cname === 'Moon Guardian') {
+          const path = findMoonPath(pathSel?.value);
+          if (path) {
+            html += `<div class="class-abilities"><div class="detail-label">${escapeHtml(path.name)} Features</div><ul class="trait-list">`;
+            (path.features || []).forEach(f => {
+              html += `<li><strong>L${f.lvl} — ${escapeHtml(f.name)}.</strong> ${formatRichText(f.text)}</li>`;
+            });
+            html += `</ul><p class="muted small">${escapeHtml(path.summary || '')}</p></div>`;
+          }
+        }
+        progBox.innerHTML = html;
+      }
+      if (pathWrap) pathWrap.classList.toggle('hidden', cname !== 'Moon Guardian');
+      const cls = findPhbClass(cname);
+      if (cls && $('#m-saves') && !$('#m-saves').value) $('#m-saves').value = cls.saves;
+      // Reset auto HP/AC when class changes unless user locked them
+      const hpEl = $('#m-hpmax');
+      const acEl = $('#m-ac');
+      if (hpEl) delete hpEl.dataset.manual;
+      if (acEl) delete acEl.dataset.manual;
+      refreshAbilityDisplay();
+      refreshAttacks(true);
+      refreshSpellSection();
+    }
+
+    function refreshProf() {
+      const lvl = clamp(parseInt(levelInp?.value, 10) || 1, 1, 40);
+      if (profInp) {
+        profInp.value = profBonusForTotalLevel(lvl);
+      }
+      refreshAttacks(true);
+      if (classSel?.value === 'Moon Guardian') applyMoonPathToFeatures();
+      if (typeof refreshSpellSection === 'function') refreshSpellSection();
+      if (typeof refreshSpellDc === 'function') refreshSpellDc();
+    }
+
+    classSel?.addEventListener('change', refreshClassUI);
+    levelInp?.addEventListener('change', refreshProf);
+    levelInp?.addEventListener('input', refreshProf);
+    raceSel?.addEventListener('change', refreshRaceTraits);
+    pathSel?.addEventListener('change', () => {
+      applyMoonPathToFeatures();
+      refreshClassUI();
+    });
+    attacksInp?.addEventListener('input', () => { attacksInp.dataset.manual = '1'; });
+    ['m-str','m-dex','m-con','m-int','m-wis','m-cha'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const method = document.querySelector('input[name="m-ab-method"]:checked')?.value || 'manual';
+        if (method === 'pointbuy') {
+          el.value = clamp(parseInt(el.value, 10) || 8, 8, 15);
+        }
+        refreshAbilityDisplay();
+        refreshAttacks(true);
+      });
+      el.addEventListener('change', () => {
+        refreshAbilityDisplay();
+        refreshAttacks(true);
+      });
+    });
+    document.querySelectorAll('input[name="m-ab-method"]').forEach(r => {
+      r.addEventListener('change', () => applyScoreMethod(r.value));
+    });
+    // Standard array: click ability box / label to assign next score
+    ABS.forEach(a => {
+      const box = document.querySelector(`.ability-box[data-ab="${a}"]`);
+      if (!box) return;
+      box.addEventListener('click', (e) => {
+        if ((document.querySelector('input[name="m-ab-method"]:checked')?.value) !== 'standard') return;
+        // ignore pure input typing when not readonly path
+        assignStdToAbility(a);
+      });
+    });
+    $('#m-std-reset')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      resetStdArray();
+    });
+    // If already on standard when opening edit, init pool UI without wiping saved scores
+    if ((document.querySelector('input[name="m-ab-method"]:checked')?.value) === 'standard') {
+      const bases = basesFromForm();
+      const vals = ABS.map(a => bases[a]);
+      const sorted = [...vals].sort((x,y)=>y-x);
+      const matches = STANDARD_ARRAY.every((v,i) => sorted[i] === v);
+      if (matches && new Set(vals).size === 6) {
+        window.__stdAssigned = {};
+        ABS.forEach(a => { window.__stdAssigned[a] = bases[a]; });
+        window.__stdNextIndex = 6;
+        ABS.forEach(a => { const el = $('#m-' + a); if (el) el.readOnly = true; });
+        $('#m-std-row')?.classList.remove('hidden');
+        $('#ability-grid')?.classList.add('std-assign-mode');
+        updateStdPoolUI();
+      }
+    }
+    // Mark HP/AC/speed manual if user edits
+    ['m-hp','m-hpmax','m-ac','m-speed'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', function() { this.dataset.manual = '1'; });
+    });
+    // Race change also refreshes ability totals + HP/AC
+    raceSel?.addEventListener('change', () => {
+      refreshAbilityDisplay();
+      refreshAttacks(true);
+    });
+    refreshAbilityDisplay();
+    refreshClassUI();
+  }
+
+  function characterCardHtml(ch, roleLabel, roleClass) {
+    const corrClass = ch.corruption >= 5 ? 'high' : ch.corruption >= 3 ? 'mid' : '';
+    return `
+      <div class="sheet-card-header">
+        ${portraitHtml(ch, 'sm')}
+        <div>
+          <h3>${escapeHtml(ch.name || 'Unnamed')}</h3>
+          <p class="muted small">${escapeHtml(roleLabel)} · ${escapeHtml(ch.race || '—')} · ${escapeHtml(classLevelsSummary(ch))} · L${totalCharacterLevel(ch)}</p>
+        </div>
+        <div class="sheet-card-stats">
+          <span class="stat-chip" title="AC">AC ${ch.ac}</span>
+          <span class="stat-chip" title="HP">HP ${ch.hp}/${ch.hpMax}</span>
+          ${ch.isUmbrarian ? `<span class="stat-chip umbrarian" title="${escapeAttr((ch.umbrarianStage||'') + ' · ' + (ch.shard||'Shard'))}">Umbrarian${ch.umbrarianStage ? ' · ' + ch.umbrarianStage : ''}</span>` : ''}
+          ${ch.corruption > 0 ? `<span class="stat-chip corruption ${corrClass}" title="Corruption">☠ ${ch.corruption}/6</span>` : ''}
+        </div>
+      </div>
+      <div class="sheet-card-abilities">
+        ${ABS.map(a => `<span><strong>${a.toUpperCase()}</strong> ${ch[a]} (${modStr(ch[a])})</span>`).join('')}
+      </div>
+      <div class="sheet-card-actions">
+        <button class="btn primary view-sheet">View Sheet</button>
+        <button class="btn secondary edit-char">Edit</button>
+        <button class="btn primary level-up-char">Level Up</button>
+        <button class="btn danger delete-char">Remove</button>
+      </div>`;
+  }
+
+  function bestShardAbility(ch) {
+    const scores = {
+      INT: Number(ch.int) || 10,
+      WIS: Number(ch.wis) || 10,
+      CHA: Number(ch.cha) || 10
+    };
+    // Prefer explicit choice if set; else highest mental score
+    if (ch.shardAbility && scores[ch.shardAbility] != null) {
+      // still allow auto if user wants - auto picks highest
+    }
+    let best = 'WIS';
+    let bestScore = -99;
+    ['INT', 'WIS', 'CHA'].forEach(a => {
+      if (scores[a] > bestScore) { bestScore = scores[a]; best = a; }
+    });
+    return best;
+  }
+
+  function computeShardDc(ch) {
+    const ab = ch.shardAbility || bestShardAbility(ch);
+    const key = ab.toLowerCase();
+    const mod = abilityModNum(ch[key] != null ? ch[key] : 10);
+    const pb = Number(ch.profBonus) || 2;
+    return {
+      ability: ab,
+      mod,
+      pb,
+      dc: 8 + pb + mod,
+      attack: pb + mod
+    };
+  }
+
+  function umbrarianSheetBlock(ch) {
+    if (!ch.isUmbrarian) return '';
+    const u = window.UMBRARIANS || {};
+    const shardInfo = (u.shards || []).find(s => s.name === ch.shard);
+    const dc = computeShardDc(ch);
+    const stageId = (ch.umbrarianStage || 'dormant').toLowerCase();
+    const stageInfo = (u.stages || []).find(s => s.id === stageId || (s.name || '').toLowerCase() === stageId);
+    const stageLabel = stageInfo?.name || stageId;
+    const corr = clamp(Number(ch.corruption) || 0, 0, 6);
+    const corrInfo = (u.corruptionTrack || []).find(r => Number(r.score) === corr)
+      || (u.corruptionTrack || [])[corr]
+      || null;
+    const gifts = [];
+    if (stageId === 'awakened' || stageId === 'ascendant') {
+      (u.awakenedGiftsGeneric || []).forEach(g => gifts.push(g));
+    }
+    if (stageId === 'ascendant') {
+      (u.ascendantGiftsGeneric || []).forEach(g => gifts.push(g));
+    }
+    const traits = (u.commonTraits || []).map(tr =>
+      `<li><strong>${escapeHtml(tr.name)}.</strong> ${formatRichText(tr.text)}</li>`
+    ).join('');
+    const giftHtml = gifts.length
+      ? `<ul class="trait-list compact">${gifts.map(g => `<li><strong>${escapeHtml(g.name)}.</strong> ${formatRichText(g.text)}</li>`).join('')}</ul>`
+      : '<p class="muted small">Dormant — the Shard observes; no combat gifts required.</p>';
+    return `
+      <div class="cs-panel cs-umb">
+        <div class="cs-panel-title">Umbrarian · ${escapeHtml(stageLabel)} · ${escapeHtml(ch.shard || 'Shard')}</div>
+        <div class="cs-umb-stats">
+          <div class="cs-stat-box"><div class="cs-stat-val">${dc.dc}</div><div class="cs-stat-label">Shard DC</div><div class="cs-stat-sub muted small">${dc.ability} (${dc.mod >= 0 ? '+' : ''}${dc.mod}) · PB +${dc.pb}</div></div>
+          <div class="cs-stat-box"><div class="cs-stat-val">${dc.attack >= 0 ? '+' + dc.attack : dc.attack}</div><div class="cs-stat-label">Shard Attack</div></div>
+          <div class="cs-stat-box"><div class="cs-stat-val">${corr}/6</div><div class="cs-stat-label">Corruption</div>
+            <div class="cs-stat-sub muted small">${corrInfo ? escapeHtml(corrInfo.state) : ''}</div></div>
+        </div>
+        ${corrInfo ? `<p class="cs-body muted small"><strong>${escapeHtml(corrInfo.state)}.</strong> ${escapeHtml(corrInfo.effect)}</p>` : ''}
+        ${stageInfo ? `<p class="cs-body"><strong>Stage — ${escapeHtml(stageInfo.name)}.</strong> ${formatRichText(stageInfo.text)}</p>` : ''}
+        ${shardInfo ? `<p class="cs-body"><strong>${escapeHtml(shardInfo.name)}</strong> (${escapeHtml(shardInfo.world)}) — ${escapeHtml(shardInfo.theme)}. <em>Awakens:</em> ${escapeHtml(shardInfo.awakens)}</p>` : ''}
+        <div class="cs-panel-title" style="margin-top:0.5rem">Common Traits</div>
+        <ul class="trait-list compact">${traits}</ul>
+        <div class="cs-panel-title" style="margin-top:0.5rem">Gifts (${escapeHtml(stageLabel)})</div>
+        ${giftHtml}
+        ${u.gainingGifts ? `<p class="muted small" style="margin-top:0.35rem">${escapeHtml(u.gainingGifts)}</p>` : ''}
+        ${u.darkBargains ? `<p class="muted small" style="margin-top:0.35rem"><strong>Dark Bargains.</strong> ${escapeHtml(u.darkBargains)}</p>` : ''}
+        ${corr >= 4 && u.shardDemands ? `<p class="muted small" style="margin-top:0.35rem"><strong>Shard Demands.</strong> ${escapeHtml(u.shardDemands)}</p>` : ''}
+      </div>`;
+  }
+
+  function portraitHtml(ch, sizeClass = '') {
+    const letter = escapeHtml((ch.name || '?').charAt(0).toUpperCase());
+    if (ch.avatar) {
+      return `<div class="cs-portrait-ring has-avatar ${sizeClass}"><img src="${ch.avatar}" alt="" class="cs-avatar-img" /></div>`;
+    }
+    return `<div class="cs-portrait-ring ${sizeClass}"><span>${letter}</span></div>`;
+  }
+
+  function featuresStructuredHtml(ch) {
+    const raw = String(ch.features || '').trim();
+    const sections = [];
+    // Split on known markers or blank-line blocks starting with "— "
+    const markerRe = /(?:^|\n)(—\s*[^\n]+—)\s*\n/g;
+    const parts = [];
+    let last = 0;
+    let m;
+    const text = raw;
+    const markers = [];
+    while ((m = markerRe.exec(text)) !== null) {
+      markers.push({ title: m[1].trim(), index: m.index + (m[0].startsWith('\n') ? 1 : 0), end: m.index + m[0].length });
+    }
+    if (markers.length) {
+      for (let i = 0; i < markers.length; i++) {
+        const start = markers[i].end;
+        const end = i + 1 < markers.length ? markers[i + 1].index : text.length;
+        sections.push({ title: markers[i].title.replace(/^—\s*|\s*—$/g, '').trim(), body: (typeof resolveFeaturePlaceholders === "function" ? resolveFeaturePlaceholders(text.slice(start, end).trim(), ch) : text.slice(start, end).trim()) });
+      }
+      // preamble before first marker
+      const pre = text.slice(0, markers[0].index).trim();
+      if (pre) sections.unshift({ title: 'Notes', body: pre });
+    } else if (raw) {
+      sections.push({ title: 'Features & Traits', body: raw });
+    }
+
+    // Append class features for EVERY multiclass entry (data-driven, not only free text)
+    const classBlocks = multiclassClassFeaturesHtml(ch);
+    const featsBlock = Array.isArray(ch.feats) && ch.feats.length
+      ? `<div class="cs-feat-block"><div class="cs-panel-subtitle">Feats</div><ul class="trait-list compact">${ch.feats.map(f => {
+          const full = (typeof findFeat === 'function' ? findFeat(f.id) : null) || f;
+          return `<li><strong>${escapeHtml(full.name || f.name)}</strong>. ${formatRichText(full.text || f.text || '')}</li>`;
+        }).join('')}</ul></div>`
+      : '';
+
+    const bodyHtml = sections.length
+      ? sections.map(s => `
+          <div class="cs-feat-block">
+            <div class="cs-panel-subtitle">${escapeHtml(s.title)}</div>
+            <div class="cs-feat-body">${formatFeatureBody(s.body, ch)}</div>
+          </div>`).join('')
+      : '<p class="muted small">No features recorded.</p>';
+
+    return `<div class="cs-features-structured">${bodyHtml}${classBlocks}${featsBlock}</div>`;
+  }
+
+  function formatFeatureBody(body, ch) {
+    if (!body) return '';
+    body = expandTemplatePlaceholders(body, ch);
+    // Bullet-like lines
+    const lines = String(body).split(/\n+/).map(l => l.trim()).filter(Boolean);
+    if (lines.length <= 1) return `<p class="cs-body">${escapeHtml(body)}</p>`;
+    return `<ul class="trait-list compact">${lines.map(l => {
+      const bold = l.match(/^([^.:—-]{2,40})[.:—-]\s*(.*)$/);
+      if (bold && bold[2]) return `<li><strong>${escapeHtml(bold[1])}.</strong> ${escapeHtml(bold[2])}</li>`;
+      return `<li>${escapeHtml(l)}</li>`;
+    }).join('')}</ul>`;
+  }
+
+  function multiclassClassFeaturesHtml(ch) {
+    const list = normalizeClassLevels(ch);
+    if (!list.length) return '';
+    const abilities = (typeof window !== 'undefined' && window.CLASS_ABILITIES) ? window.CLASS_ABILITIES : {};
+    return list.map(c => {
+      const feats = (abilities[c.name] || []).filter(a => (a.lvl || 0) <= (c.level || 1));
+      const cls = findPhbClass(c.name);
+      const prog = (cls && cls.progression) ? cls.progression.filter(([lvl]) => lvl <= c.level) : [];
+      const sub = c.subclass ? ` · ${escapeHtml(c.subclass)}` : '';
+      let inner = '';
+      if (prog.length) {
+        inner += `<p class="muted small"><strong>Progression:</strong> ${prog.map(([lvl, f]) => `L${lvl} ${escapeHtml(f)}`).join(' · ')}</p>`;
+      }
+      if (feats.length) {
+        inner += `<ul class="trait-list compact">${feats.map(a =>
+          `<li><strong>L${a.lvl} — ${escapeHtml(a.name)}.</strong> ${escapeHtml(expandTemplatePlaceholders(a.text || '', ch))}</li>`
+        ).join('')}</ul>`;
+      }
+      // Subclass features (custom AGP pack + official stubs + Moon Paths)
+      const subData = findSubclass(c.name, c.subclass);
+      if (subData && Array.isArray(subData.features) && subData.features.length) {
+        const pf = subData.features.filter(f => (f.lvl || 0) <= (c.level || 1));
+        if (pf.length) {
+          inner += `<p class="muted small"><strong>${escapeHtml(subData.name)}</strong>${subData.source ? ' · ' + escapeHtml(subData.source) : ''}</p>`;
+          inner += `<ul class="trait-list compact">${pf.map(f =>
+            `<li><strong>L${f.lvl || '—'} ${escapeHtml(f.name)}.</strong> ${escapeHtml(expandTemplatePlaceholders(f.text || '', ch))}</li>`
+          ).join('')}</ul>`;
+        }
+      } else if (c.name === 'Moon Guardian') {
+        const path = findMoonPath(c.subclass || ch.subclass);
+        if (path) {
+          const pf = (path.features || []).filter(f => f.lvl <= c.level);
+          if (pf.length) {
+            inner += `<p class="muted small"><strong>${escapeHtml(path.name)}</strong></p>`;
+            inner += `<ul class="trait-list compact">${pf.map(f =>
+              `<li><strong>L${f.lvl} ${escapeHtml(f.name)}.</strong> ${formatRichText(f.text || '')}</li>`
+            ).join('')}</ul>`;
+          }
+        }
+      }
+      if (!inner) inner = '<p class="muted small">No detailed features in data for this class level.</p>';
+      return `<div class="cs-feat-block">
+        <div class="cs-panel-subtitle">${escapeHtml(c.name)} ${c.level}${sub}</div>
+        ${inner}
+      </div>`;
+    }).join('');
+  }
+
+  function characterSheetViewHtml(ch) {
+    const race = getPhbRaces().find(r => r.name === ch.race);
+    const cls = findPhbClass(ch.class);
+    const path = findMoonPath(ch.subclass);
+    const inv = ch.inventory || [];
+    const equipped = inv.filter(i => i.equipped);
+    const armor = equipped.find(i => i.category === 'armor');
+    const shield = equipped.find(i => i.category === 'shield');
+    const acCalc = calcAcFromInventory(inv, ch, ch.class);
+    const attacks = parseAttackLines(ch);
+    const initMod = abilityModNum(ch.dex);
+    const initStr = (initMod >= 0 ? '+' : '') + initMod;
+    const passivePer = 10 + abilityModNum(ch.wis) + ((ch.skills || '').toLowerCase().includes('perception') ? (ch.profBonus || 2) : 0);
+
+    const skillsAll = (window.PHB_SKILLS || []).map(s => s.name || s).filter(Boolean);
+    const skillProfs = new Set((ch.skills || '').split(/[,;]+/).map(s => s.trim().split(/\s+\+/)[0].trim().toLowerCase()).filter(Boolean));
+    const skillRows = (skillsAll.length ? skillsAll : ['Acrobatics','Animal Handling','Arcana','Athletics','Deception','History','Insight','Intimidation','Investigation','Medicine','Nature','Perception','Performance','Persuasion','Religion','Sleight of Hand','Stealth','Survival']).map(name => {
+      const ab = ({Acrobatics:'dex','Animal Handling':'wis',Arcana:'int',Athletics:'str',Deception:'cha',History:'int',Insight:'wis',Intimidation:'cha',Investigation:'int',Medicine:'wis',Nature:'int',Perception:'wis',Performance:'cha',Persuasion:'cha',Religion:'int','Sleight of Hand':'dex',Stealth:'dex',Survival:'wis'})[name] || 'int';
+      const mod = abilityModNum(ch[ab]);
+      const prof = skillProfs.has(name.toLowerCase());
+      const total = mod + (prof ? (ch.profBonus || 2) : 0);
+      const t = total >= 0 ? '+' + total : '' + total;
+      return `<div class="cs-skill ${prof ? 'prof' : ''}"><span class="cs-skill-check">${prof ? '●' : '○'}</span><span class="cs-skill-mod">${t}</span><span class="cs-skill-name">${escapeHtml(name)}</span><span class="cs-skill-ab">${ab.slice(0,3).toUpperCase()}</span></div>`;
+    }).join('');
+
+    const abBlock = ABS.map(a => {
+      const total = ch[a] || 10;
+      return `<div class="cs-ability">
+        <div class="cs-ab-label">${a.toUpperCase()}</div>
+        <div class="cs-ab-mod">${modStr(total)}</div>
+        <div class="cs-ab-score">${total}</div>
+      </div>`;
+    }).join('');
+
+    const attackCards = attacks.length ? attacks.map(a => `
+      <div class="cs-atk-card">
+        <div class="cs-atk-name">${escapeHtml(a.name)}</div>
+        <div class="cs-atk-stats">
+          <div><span class="cs-atk-lbl">Atk Bonus</span><span class="cs-atk-val">${escapeHtml(a.bonus)}</span></div>
+          <div><span class="cs-atk-lbl">Damage/Type</span><span class="cs-atk-val">${escapeHtml(a.damage)}</span></div>
+          <div><span class="cs-atk-lbl">Range</span><span class="cs-atk-val">${escapeHtml(a.range)}</span></div>
+        </div>
+        ${a.props ? `<div class="cs-atk-props">${escapeHtml(a.props)}</div>` : ''}
+      </div>`).join('') : '<p class="muted">No attacks listed. Equip weapons or add attacks on the character sheet.</p>';
+
+    const invRows = inv.length ? inv.map(i =>
+      `<tr class="${i.equipped ? 'equipped-row' : ''}">
+        <td>${i.equipped ? '●' : ''}</td>
+        <td>${escapeHtml(i.name)}${i.qty > 1 ? ' ×' + i.qty : ''}</td>
+        <td>${escapeHtml(i.category)}</td>
+        <td>${i.weight ? (i.weight * i.qty) + ' lb' : '—'}</td>
+      </tr>`
+    ).join('') : '<tr><td colspan="4" class="muted">No items</td></tr>';
+
+    return `
+      <div class="cs-sheet">
+        <div class="cs-tabs">
+          <button type="button" class="cs-tab active" data-cs-page="1">Page 1 · Combat</button>
+          <button type="button" class="cs-tab" data-cs-page="2">Page 2 · Attacks &amp; Spells</button>
+          <button type="button" class="cs-tab" data-cs-page="3">Page 3 · Class Progression</button>
+          <button type="button" class="cs-tab" data-cs-page="4">Page 4 · Story</button>
+        </div>
+
+        <!-- PAGE 1 -->
+        <div class="cs-page active" data-cs-page="1">
+          <div class="cs-top">
+            <div class="cs-portrait-block">
+              ${portraitHtml(ch)}
+              <div class="cs-name-block">
+                <div class="cs-char-name">${escapeHtml(ch.name || 'Unnamed')}</div>
+                <div class="cs-char-meta">${escapeHtml(classLevelsSummary(ch))} · Level ${totalCharacterLevel(ch)}</div>
+                <div class="cs-char-meta">${escapeHtml(ch.race || '—')}${ch.background ? ' · ' + escapeHtml(ch.background) : ''}${ch.alignment ? ' · ' + escapeHtml(ch.alignment) : ''}</div>
+                <div class="cs-char-meta muted">${escapeHtml(ch.player || '')}${ch.world ? ' · ' + escapeHtml(ch.world) : ''}</div>
+              </div>
+              <div class="cs-header-right">
+                <div class="cs-mini-stat"><span class="cs-mini-lbl">Initiative</span><span class="cs-mini-val">${initStr}</span></div>
+                <div class="cs-mini-stat"><span class="cs-mini-lbl">Proficiency</span><span class="cs-mini-val">+${ch.profBonus || 2}</span></div>
+              </div>
+            </div>
+            <div class="cs-view-conditions" id="cs-view-conditions">
+              <span class="muted small">Combat status:</span>
+              ${((window.DSCExtensions && window.DSCExtensions.CONDITIONS) ? window.DSCExtensions.CONDITIONS : [
+                {id:'blinded',name:'Blinded'},{id:'charmed',name:'Charmed'},{id:'frightened',name:'Frightened'},
+                {id:'grappled',name:'Grappled'},{id:'incapacitated',name:'Incapacitated'},{id:'invisible',name:'Invisible'},
+                {id:'paralyzed',name:'Paralyzed'},{id:'petrified',name:'Petrified'},{id:'poisoned',name:'Poisoned'},
+                {id:'prone',name:'Prone'},{id:'restrained',name:'Restrained'},{id:'stunned',name:'Stunned'},
+                {id:'unconscious',name:'Unconscious'},{id:'exhaustion',name:'Exhaustion'},{id:'concentrating',name:'Concentrating'}
+              ]).map(cond => {
+                const name = typeof cond === 'string' ? cond : (cond.name || cond.id || '');
+                const val = typeof cond === 'string' ? cond : (cond.name || cond.id || '');
+                const active = (ch.conditions || []).some(c => {
+                  if (typeof c === 'string') return c === val || c === name || c.toLowerCase() === String(val).toLowerCase();
+                  return (c.name || c.id) === val || (c.name || c.id) === name;
+                });
+                return `<label class="cs-cond-chip" title="${escapeAttr(typeof cond === 'object' && cond.text ? cond.text : name)}"><input type="checkbox" class="cs-view-cond" value="${escapeAttr(val)}" ${active ? 'checked' : ''}/> ${escapeHtml(name)}</label>`;
+              }).join('')}
+            </div>
+            <div class="cs-combat-row">
+              <div class="cs-stat-box"><div class="cs-stat-val">${ch.ac}</div><div class="cs-stat-label">Armor Class</div><div class="cs-stat-sub muted small">${armor ? escapeHtml(armor.name) : 'Unarmored'}${shield ? ' + Shield' : ''}</div></div>
+              <div class="cs-stat-box cs-hp-edit"><div class="cs-stat-val"><input type="number" class="cs-inline-input cs-hp-cur" data-char-id="${escapeAttr(ch.id || '')}" value="${ch.hp}" min="0" title="Current HP" /> <span class="cs-hp-max">/ <input type="number" class="cs-inline-input cs-hp-max-inp" data-char-id="${escapeAttr(ch.id || '')}" value="${ch.hpMax}" min="1" title="Max HP" /></span></div><div class="cs-stat-label">Hit Points</div></div>
+              <div class="cs-stat-box"><div class="cs-stat-val">${escapeHtml((ch.speed || '30 ft.').replace(' ft.',''))}</div><div class="cs-stat-label">Speed</div></div>
+              <div class="cs-stat-box"><div class="cs-stat-val">${passivePer}</div><div class="cs-stat-label">Passive Perception</div></div>
+              ${ch.corruption > 0 || ch.isUmbrarian ? `<div class="cs-stat-box cs-corrupt"><div class="cs-stat-val">${ch.corruption}/6</div><div class="cs-stat-label">Corruption</div></div>` : ''}
+            </div>
+            ${resourcesSheetHtml(ch)}
+          </div>
+          <div class="cs-main cs-main-classic">
+            <div class="cs-col-left">
+              <div class="cs-panel"><div class="cs-panel-title">Ability Scores</div><div class="cs-abilities">${abBlock}</div></div>
+              <div class="cs-panel"><div class="cs-panel-title">Saving Throws</div><div class="cs-body">${escapeHtml(multiclassSavesHtml(ch))}${normalizeClassLevels(ch).length > 1 ? ' <span class="muted small">(all classes)</span>' : ''}</div></div>
+              <div class="cs-panel cs-skills-panel"><div class="cs-panel-title">Skills</div><div class="cs-skills">${skillRows}</div></div>
+            </div>
+            <div class="cs-col-right">
+              <div class="cs-panel">
+                <div class="cs-panel-title">Attacks (summary)</div>
+                <div class="cs-atk-mini">${attacks.slice(0,4).map(a => `<div class="cs-atk-mini-row"><strong>${escapeHtml(a.name)}</strong> ${escapeHtml(a.bonus)} · ${escapeHtml(a.damage)}</div>`).join('') || '<span class="muted">See Page 2</span>'}</div>
+                <p class="muted small">Full attack cards on Page 2</p>
+              </div>
+              <div class="cs-panel">
+                <div class="cs-panel-title">Features &amp; Traits</div>
+                ${featuresStructuredHtml(ch)}
+              </div>
+              <div class="cs-panel">
+                <div class="cs-panel-title">Equipment</div>
+                <table class="cs-inv-table">
+                  <thead><tr><th></th><th>Item</th><th>Type</th><th>Wt</th></tr></thead>
+                  <tbody>${invRows}</tbody>
+                </table>
+                <div class="muted small">Weight ${inventoryWeight(inv).toFixed(1)} lb</div>
+              </div>
+              ${ch.isUmbrarian ? `<div class="cs-umb-inline">${umbrarianSheetBlock(ch)}</div>` : ''}
+            </div>
+          </div>
+          ${ch.isUmbrarian ? '' : ''}
+        </div>
+
+        <!-- PAGE 2 ATTACKS / SPELLS / EQUIPMENT -->
+        <div class="cs-page" data-cs-page="2">
+          <div class="cs-page-title">Attacks</div>
+          <div class="cs-atk-grid">${attackCards}</div>
+          <div class="cs-panel" style="margin-top:0.75rem">
+            <div class="cs-panel-title">Attack Notes</div>
+            <pre class="cs-pre">${formatRichText(ch.attacks || '—')}</pre>
+          </div>
+
+          <div class="cs-page-title" style="margin-top:1.1rem">Abilities</div>
+          ${combatAbilityCardsHtml(ch) || '<p class="muted small">No class abilities loaded.</p>'}
+
+          <div class="cs-page-title" style="margin-top:1.1rem">Spellcasting</div>
+          ${spellSheetBlock(ch) || '<p class="muted small">No spellcasting on this character.</p>'}
+          ${spellSheetCardsHtml(ch) || ''}
+
+          <div class="cs-page-title" style="margin-top:1.1rem">Equipment</div>
+          <div class="cs-panel">
+            <table class="cs-inv-table">
+              <thead><tr><th></th><th>Item</th><th>Type</th><th>Wt</th></tr></thead>
+              <tbody>${invRows}</tbody>
+            </table>
+            <div class="muted small">Weight ${inventoryWeight(inv).toFixed(1)} lb · Equipped marked with ●</div>
+          </div>
+          <div class="cs-panel">
+            <div class="cs-panel-title">Equipped Summary</div>
+            <ul class="trait-list compact">
+              ${equipped.length ? equipped.map(i => `<li><strong>${escapeHtml(i.name)}</strong> (${escapeHtml(i.category)}${i.damage ? ' · ' + escapeHtml(i.damage) + ' ' + escapeHtml(i.damageType||'') : ''}${i.acBase != null ? ' · AC ' + i.acBase : ''})</li>`).join('') : '<li class="muted">Nothing equipped</li>'}
+            </ul>
+          </div>
+        </div>
+
+        <!-- PAGE 3 STORY -->
+        <div class="cs-page" data-cs-page="4">
+          <div class="cs-page-title">Character Details</div>
+          <div class="cs-footer-panels">
+            ${race ? `<div class="cs-panel"><div class="cs-panel-title">Race — ${escapeHtml(race.name)}</div>
+              <p class="muted small">${escapeHtml(race.tagline || race.short || '')}</p>
+              <ul class="trait-list compact">${(race.traits||[]).map(t => `<li><strong>${escapeHtml(t.name)}.</strong> ${formatRichText(t.text)}</li>`).join('')}</ul>
+            </div>` : ''}
+            ${normalizeClassLevels(ch).map(c => {
+              const cl = findPhbClass(c.name);
+              if (!cl) return `<div class="cs-panel"><div class="cs-panel-title">${escapeHtml(c.name)} ${c.level}</div><p class="muted small">No PHB entry.</p></div>`;
+              return `<div class="cs-panel"><div class="cs-panel-title">${escapeHtml(cl.name)} ${c.level}${c.subclass ? ' · ' + escapeHtml(c.subclass) : ''}</div>
+              <p class="muted small">Hit Die ${cl.hitDie} · Primary ${escapeHtml(cl.primary)} · Saves ${escapeHtml(cl.saves)}</p>
+              <p>${escapeHtml(cl.summary || '')}</p>
+            </div>`;
+            }).join('') || (cls ? `<div class="cs-panel"><div class="cs-panel-title">Class — ${escapeHtml(cls.name)}</div>
+              <p class="muted small">Hit Die ${cls.hitDie} · Primary ${escapeHtml(cls.primary)} · Saves ${escapeHtml(cls.saves)}</p>
+              <p>${escapeHtml(cls.summary || '')}</p>
+            </div>` : '')}
+            ${(() => {
+              const mg = normalizeClassLevels(ch).find(c => c.name === 'Moon Guardian');
+              const p = mg ? findMoonPath(mg.subclass || ch.subclass) : null;
+              if (!p) return '';
+              const lvl = mg.level || 1;
+              return `<div class="cs-panel"><div class="cs-panel-title">${escapeHtml(p.name)} (Moon Guardian ${lvl})</div>
+              <p class="muted small">${escapeHtml(p.summary || '')}</p>
+              <ul class="trait-list compact">${(p.features||[]).filter(f => f.lvl <= lvl).map(f => `<li><strong>L${f.lvl} ${escapeHtml(f.name)}.</strong> ${formatRichText(f.text)}</li>`).join('')}</ul>
+            </div>`;
+            })()}
+            ${ch.isUmbrarian ? umbrarianSheetBlock(ch) : ''}
+            ${resourcesSheetHtml(ch)}
+            ${asiSheetHtml(ch)}
+            ${featsSheetHtml(ch)}
+            ${ch.inspiration || (ch.deathSaves && (ch.deathSaves.successes || ch.deathSaves.failures)) || (ch.conditions && ch.conditions.length) || (ch.attunement && ch.attunement.length) ? `<div class="cs-panel"><div class="cs-panel-title">Status</div>
+              <div class="cs-body">
+                ${ch.inspiration ? '<div><strong>Inspiration:</strong> Yes</div>' : ''}
+                ${ch.deathSaves ? `<div><strong>Death saves:</strong> ${(ch.deathSaves.successes||0)} success / ${(ch.deathSaves.failures||0)} fail</div>` : ''}
+                ${ch.conditions && ch.conditions.length ? `<div><strong>Conditions:</strong> ${ch.conditions.map(c => escapeHtml(c)).join(', ')}</div>` : ''}
+                ${ch.attunement && ch.attunement.length ? `<div><strong>Attunement:</strong> ${ch.attunement.map(a => escapeHtml(a)).join(', ')}</div>` : ''}
+              </div></div>` : ''}
+            ${ch.notes ? `<div class="cs-panel"><div class="cs-panel-title">Notes &amp; Backstory</div><pre class="cs-pre">${formatRichText(ch.notes)}</pre></div>` : ''}
+          </div>
+        </div>
+
+
+        <!-- PAGE 4 · Class Progression -->
+        <div class="cs-page" data-cs-page="3">
+          <div class="cs-page-title">Class Progression</div>
+          <p class="muted small">Features and progression for each of your classes (multiclass lists every class).</p>
+          <div class="cs-panel">${multiclassProgressionHtml(ch)}</div>
+          <div class="cs-panel" style="margin-top:0.75rem"><div class="cs-panel-title">Class Features (all levels)</div>${multiclassClassFeaturesHtml(ch)}</div>
+          ${featsSheetHtml(ch)}
+          ${ch.spellPrepMode === 'prepared' && ch.preparedSpells ? `<div class="cs-panel" style="margin-top:1rem"><div class="cs-panel-title">Prepared Spells</div><div class="cs-body">${formatRichText(ch.preparedSpells)}</div></div>` : ''}
+          ${Array.isArray(ch.attunement) && ch.attunement.length ? `<div class="cs-panel" style="margin-top:1rem"><div class="cs-panel-title">Attunement</div><div class="cs-body">${ch.attunement.map(a => escapeHtml(a)).join(', ')}</div></div>` : ''}
+        </div>
+
+        <p class="cs-footer-brand muted small">The Dark Sun Chronicles · Character Sheet</p>
+      </div>`;
+  }
+
+  async function viewCharacterSheet(ch) {
+    const toolbar = `
+      <div class="cs-toolbar">
+        <button type="button" class="btn secondary btn-tiny" id="cs-export">Export JSON</button>
+        <button type="button" class="btn secondary btn-tiny" id="cs-print">Print</button>
+      </div>`;
+    await openModal({
+      title: ch.name || 'Character Sheet',
+      bodyHtml: toolbar + characterSheetViewHtml(ch),
+      confirmText: 'Close',
+      cancelText: '',
+      wide: true,
+      xwide: true,
+      onConfirm: () => true,
+      afterOpen: () => {
+        const root = $('#modal-body');
+        if (!root) return;
+        root.querySelectorAll('.cs-tab').forEach(tab => {
+          tab.addEventListener('click', () => {
+            const page = tab.dataset.csPage;
+            root.querySelectorAll('.cs-tab').forEach(t => t.classList.toggle('active', t === tab));
+            root.querySelectorAll('.cs-page').forEach(p => p.classList.toggle('active', p.dataset.csPage === page));
+          });
+        });
+        root.querySelector('#cs-export')?.addEventListener('click', () => exportCharacterJson(ch));
+        root.querySelector('#cs-print')?.addEventListener('click', () => printCharacterSheet(ch));
+      }
+    });
+  }
+
+  function exportCharacterJson(ch) {
+    const data = {
+      format: 'DSCToolkt-character-v1',
+      exportedAt: new Date().toISOString(),
+      characterId: ch.id,
+      character: ch
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(ch.name || 'character').replace(/[^a-z0-9_-]+/gi, '_')}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast('Character exported');
+  }
+
+  function printCharacterSheet(ch) {
+    try {
+      const bodyHtml = characterSheetViewHtml(ch);
+      const title = String(ch.name || 'Character').replace(/[<>&"]/g, '');
+      // Print-light CSS: same gold/parchment language as the app, minimal assets
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>
+<style>
+@page{size:A4;margin:9mm}
+*{box-sizing:border-box}
+body{margin:0;padding:6px 8px;font:11pt/1.35 Georgia,"Times New Roman",serif;background:#1c1510;color:#f0ebe3}
+.cs-tabs,.cs-toolbar,.btn{display:none!important}
+.cs-page{display:block!important;margin:0 0 10px;page-break-inside:avoid}
+.cs-char-name{font:700 1.35rem Georgia,serif;color:#d4af37;margin:0}
+.cs-char-meta{color:#c9b89a;font-size:.85rem;margin:1px 0}
+.cs-portrait-block{display:flex;gap:10px;align-items:flex-start;margin-bottom:6px;flex-wrap:wrap}
+.cs-portrait-ring{width:52px;height:52px;border-radius:50%;border:2px solid #c4a35a;display:flex;align-items:center;justify-content:center;font-weight:700;color:#c4a35a;flex-shrink:0;overflow:hidden}
+.cs-portrait-ring img,.cs-avatar-img{width:100%;height:100%;object-fit:cover}
+.cs-header-right{display:flex;gap:6px;margin-left:auto}
+.cs-mini-stat{border:1px solid rgba(196,163,90,.4);border-radius:6px;padding:3px 7px;text-align:center}
+.cs-mini-lbl{display:block;font-size:.6rem;text-transform:uppercase;color:#a89880}
+.cs-mini-val{color:#d4af37;font-weight:700}
+.cs-combat-row,.cs-resource-bar{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.cs-stat-box,.cs-resource-pill{min-width:4.5rem;flex:1;text-align:center;padding:5px 4px;border-radius:7px;border:1px solid rgba(196,163,90,.4);background:#2a2118}
+.cs-stat-val,.cs-res-val{font-size:1.2rem;font-weight:800;color:#f5efd8;line-height:1.1}
+.cs-stat-label,.cs-res-name{font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;color:#d4af37;margin-top:2px}
+.cs-stat-sub,.cs-res-sub,.muted{color:#a89880;font-size:.7rem}
+.cs-main{display:grid;grid-template-columns:32% 1fr;gap:8px}
+.cs-panel{border:1px solid rgba(196,163,90,.28);border-radius:8px;padding:6px 8px;margin-bottom:6px;background:#241c14}
+.cs-panel-title,.cs-page-title{font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:#d4af37;font-weight:700;margin:0 0 4px;border-bottom:1px solid rgba(196,163,90,.2);padding-bottom:2px}
+.cs-abilities{display:flex;flex-wrap:wrap;gap:4px}
+.cs-ability{min-width:2.8rem;text-align:center;border:1px solid rgba(196,163,90,.25);border-radius:5px;padding:3px}
+.cs-ab-label{font-size:.55rem;color:#a89880}
+.cs-ab-mod{font-weight:700;color:#f0e6d0}
+.cs-ab-score{font-size:.75rem;color:#c9b89a}
+.cs-skills{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px;font-size:.72rem}
+.cs-skill{display:flex;gap:3px;align-items:center}
+.cs-skill.prof .cs-skill-name{color:#e8c56a}
+.cs-atk-grid,.spell-card-grid,.ability-card-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.cs-atk-card,.spell-card,.ability-card{border:1px solid rgba(196,163,90,.35);border-radius:7px;padding:5px 7px;background:#2a2118;page-break-inside:avoid}
+.cs-atk-name,.spell-card-name{font-weight:700;color:#f0e6d0;font-size:.9rem}
+.spell-card-level{font-size:.7rem;color:#a89880}
+.spell-card-stats{display:grid;grid-template-columns:1fr 1fr;gap:2px 6px;font-size:.72rem;margin:3px 0;border-top:1px solid rgba(196,163,90,.15);border-bottom:1px solid rgba(196,163,90,.15);padding:3px 0}
+.spell-stat-label{font-size:.58rem;text-transform:uppercase;color:#a89880}
+.spell-card-desc,.cs-body,.cs-pre,.cs-feat-body{font-size:.78rem;line-height:1.32;white-space:pre-wrap;margin:0}
+.cs-features-structured{display:flex;flex-direction:column;gap:5px}
+.cs-feat-block{border:1px solid rgba(196,163,90,.2);border-radius:6px;padding:4px 6px;background:#1f1812}
+.cs-panel-subtitle{font-size:.7rem;text-transform:uppercase;color:#e8c56a;font-weight:600;margin-bottom:2px}
+.trait-list{margin:2px 0 0;padding-left:1.1rem;font-size:.78rem}
+table{width:100%;border-collapse:collapse;font-size:.78rem}
+th,td{border-bottom:1px solid rgba(255,255,255,.06);padding:2px 4px;text-align:left}
+th{color:#d4af37;font-size:.65rem;text-transform:uppercase}
+@media print{
+  body{background:#fff;color:#222}
+  .cs-panel,.cs-stat-box,.cs-resource-pill,.cs-atk-card,.spell-card,.ability-card,.cs-feat-block,.cs-ability{
+    background:#faf7f0!important;border-color:#ccc!important;color:#222!important
+  }
+  .cs-char-name,.cs-panel-title,.cs-page-title,.cs-stat-label,.cs-res-name,.cs-panel-subtitle,.spell-card-name{color:#6a5420!important}
+  .cs-stat-val,.cs-res-val,.cs-ab-mod{color:#111!important}
+  .cs-char-meta,.muted,.cs-stat-sub,.spell-card-level,.spell-stat-label{color:#555!important}
+  a{color:inherit}
+}
+</style></head><body>
+<div class="cs-print-root">${bodyHtml}</div>
+<script>
+document.querySelectorAll('.cs-page').forEach(function(p){p.classList.add('active');p.style.display='block';});
+document.querySelectorAll('.cs-tabs,.cs-toolbar').forEach(function(t){t.style.display='none';});
+setTimeout(function(){window.focus();window.print();},280);
+<\/script>
+</body></html>`;
+      const blob = new Blob([html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const w = window.open(url, '_blank');
+      if (!w) {
+        const iframe = document.createElement('iframe');
+        iframe.setAttribute('style', 'position:fixed;right:0;bottom:0;width:0;height:0;border:0');
+        document.body.appendChild(iframe);
+        iframe.onload = function() {
+          try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch (e) {}
+          setTimeout(function() { URL.revokeObjectURL(url); iframe.remove(); }, 60000);
+        };
+        iframe.src = url;
+        if (typeof toast === 'function') toast('Print opened in background frame');
+      } else {
+        setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+      }
+    } catch (err) {
+      console.error(err);
+      if (typeof toast === 'function') toast('Print failed: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  async function promptVillain(existing = null) {
+    // Reuse character sheet modal but save to villains list
+    const c = getActive();
+    if (!c) return;
+    const ch = existing ? normalizeCharacter(existing) : normalizeCharacter({ level: 1, player: 'NPC', type: 'villain', str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, ac: 10, speed: '30 ft.', profBonus: 2 });
+    // Temporarily treat as existing character for form, then route save
+    const confirmed = await openModal({
+      title: existing ? `Villain Sheet — ${ch.name || 'Edit'}` : 'New Villain',
+      wide: true,
+      bodyHtml: (() => {
+        // Build same body as promptCharacter by calling internal structure
+        return `
+      <div class="sheet-section">
+        <div class="form-row">
+          <div class="field"><label>Name</label><input type="text" id="m-name" value="${escapeAttr(ch.name)}" placeholder="Villain name" /></div>
+          <div class="field"><label>Role / Class</label><input type="text" id="m-class" value="${escapeAttr(ch.class)}" placeholder="e.g. Cult leader, Warlord" /></div>
+        </div>
+        <div class="form-row triple">
+          <div class="field"><label>Level / CR</label><input type="number" id="m-level" min="1" max="20" value="${ch.level}" /></div>
+          <div class="field"><label>World</label>
+            <select id="m-world">
+              <option value="">—</option>
+              ${WORLDS.map(w => `<option value="${w}" ${ch.world === w ? 'selected' : ''}>${w}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Corruption</label><input type="number" id="m-corruption" min="0" max="10" value="${ch.corruption}" /></div>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <span class="section-label">Ability Scores</span>
+        <div class="ability-grid">${abilityRowHtml('m', ch)}</div>
+      </div>
+      <div class="sheet-section">
+        <div class="form-row triple">
+          <div class="field"><label>HP</label><input type="number" id="m-hp" min="0" value="${ch.hp}" /></div>
+          <div class="field"><label>HP Max</label><input type="number" id="m-hpmax" min="0" value="${ch.hpMax}" /></div>
+          <div class="field"><label>AC</label><input type="number" id="m-ac" min="1" value="${ch.ac}" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Speed</label><input type="text" id="m-speed" value="${escapeAttr(ch.speed)}" /></div>
+          <div class="field"><label>Prof. Bonus</label><input type="number" id="m-prof" min="2" max="9" value="${ch.profBonus}" /></div>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <div class="field"><label>Attacks</label><textarea id="m-attacks" rows="2">${formatRichText(ch.attacks)}</textarea></div>
+        <div class="field"><label>Features &amp; Traits</label><textarea id="m-features" rows="2">${formatRichText(ch.features)}</textarea></div>
+        <div class="field"><label>Notes / Secret</label><textarea id="m-notes" rows="2">${formatRichText(ch.notes)}</textarea></div>
+      </div>`;
+      })(),
+      afterOpen: () => {
+        $$('.ability-score').forEach(inp => {
+          inp.addEventListener('input', () => {
+            const k = inp.dataset.ab;
+            const modEl = $(`#m-mod-${k}`);
+            if (modEl) modEl.textContent = modStr(parseInt(inp.value, 10) || 10);
+          });
+        });
+      },
+      onConfirm: () => {
+        const name = $('#m-name')?.value?.trim();
+        if (!name) { toast('Name required'); return false; }
+        const level = clamp(parseInt($('#m-level')?.value, 10) || 1, 1, 40);
+        const data = {
+          name,
+          player: 'NPC',
+          type: 'villain',
+          class: $('#m-class')?.value?.trim() || '',
+          level,
+          world: $('#m-world').value,
+          corruption: clamp(parseInt($('#m-corruption').value, 10) || 0, 0, 10),
+          str: parseInt($('#m-total-str')?.textContent, 10) || parseInt($('#m-str')?.value, 10) || 10,
+          dex: parseInt($('#m-total-dex')?.textContent, 10) || parseInt($('#m-dex')?.value, 10) || 10,
+          con: parseInt($('#m-total-con')?.textContent, 10) || parseInt($('#m-con')?.value, 10) || 10,
+          int: parseInt($('#m-total-int')?.textContent, 10) || parseInt($('#m-int')?.value, 10) || 10,
+          wis: parseInt($('#m-total-wis')?.textContent, 10) || parseInt($('#m-wis')?.value, 10) || 10,
+          cha: parseInt($('#m-total-cha')?.textContent, 10) || parseInt($('#m-cha')?.value, 10) || 10,
+          hp: parseInt($('#m-hp')?.value, 10) || 0,
+          hpMax: parseInt($('#m-hpmax')?.value, 10) || 0,
+          ac: parseInt($('#m-ac')?.value, 10) || 10,
+          speed: ($('#m-speed')?.value || '').trim() || '30 ft.',
+          profBonus: parseInt($('#m-prof')?.value, 10) || profBonusForLevel(level),
+          attacks: ($('#m-attacks')?.value || '').trim(),
+          features: ($('#m-features')?.value || '').trim(),
+          notes: ($('#m-notes')?.value || '').trim(),
+          subclass: '', race: '', background: '', alignment: '', saves: '', skills: '', equipment: ''
+        };
+        if (existing) Object.assign(existing, data);
+        else c.villains.push({ id: uid(), ...data });
+        c.updatedAt = new Date().toISOString();
+        save();
+        return true;
+      }
+    });
+    if (confirmed) {
+      toast(existing ? 'Villain updated' : 'Villain added');
+      renderParty();
+    }
+  }
+  async function promptCharacter(existing = null) {
+    const c = getActive();
+    if (!c) return;
+
+    const ch = existing ? normalizeCharacter(existing) : normalizeCharacter({ level: 1, str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, ac: 10, speed: '30 ft.', profBonus: 2 });
+    const selectedSkills = (ch.skills || '').split(/[,;]+/).map(s => s.trim().split(/\s+\+/)[0].trim()).filter(Boolean);
+
+    const body = `
+      <div class="sheet-section">
+        <div class="form-row avatar-row">
+          <div class="field avatar-field">
+            <label>Avatar</label>
+            <div class="avatar-picker">
+              <div id="m-avatar-preview" class="cs-portrait-ring avatar-preview ${ch.avatar ? 'has-avatar' : ''}">
+                ${ch.avatar ? `<img src="${ch.avatar}" alt="" class="cs-avatar-img" />` : `<span id="m-avatar-letter">${escapeHtml((ch.name || '?').charAt(0).toUpperCase())}</span>`}
+              </div>
+              <div class="avatar-controls">
+                <input type="file" id="m-avatar-file" accept="image/*" hidden />
+                <button type="button" class="btn secondary btn-tiny" id="m-avatar-upload">Upload image</button>
+                <button type="button" class="btn danger btn-tiny ${ch.avatar ? '' : 'hidden'}" id="m-avatar-clear">Remove</button>
+                <p class="muted small">Optional. Falls back to the initial monogram if empty.</p>
+              </div>
+              <input type="hidden" id="m-avatar-data" value="" />
+            </div>
+          </div>
+          <div class="field"><label>Character Name</label><input type="text" id="m-name" value="${escapeAttr(ch.name)}" placeholder="Character name" /></div>
+          <div class="field"><label>Player</label><input type="text" id="m-player" value="${escapeAttr(ch.player)}" placeholder="Player name" /></div>
+        </div>
+        <div class="form-row triple hidden" id="m-class-legacy-row" style="display:none!important" hidden>
+          <div class="field"><label>Class</label>
+            <select id="m-class">${classOptionsHtml(primaryClassName(ch))}</select>
+          </div>
+          <div class="field"><label>Subclass</label><select id="m-subclass">${subclassOptionsHtml((normalizeClassLevels(ch)[0]||{}).name || ch.class, (normalizeClassLevels(ch)[0]||{}).subclass || ch.subclass || '', (normalizeClassLevels(ch)[0]||{}).level || ch.level || 1)}</select></div>
+          <div class="field"><label>Level</label><input type="number" id="m-level" min="1" max="40" value="${totalCharacterLevel(ch)}" /></div>
+        </div>
+        <div class="sheet-section">
+          <label class="section-label">Classes &amp; Multiclass</label>
+          ${multiclassEditorHtml(ch, { allowEpic: true })}
+        </div>
+        <div class="form-row ${(normalizeClassLevels(ch).some(c => c.name === 'Moon Guardian') || ch.class === 'Moon Guardian' || (ch.subclass||'').includes('Path of')) ? '' : 'hidden'}" id="m-moon-path-wrap">
+          <div class="field"><label>Moon Guardian Path</label>
+            <select id="m-moon-path">${moonPathOptionsHtml(ch.subclass)}</select>
+          </div>
+        </div>
+        <div class="form-row triple">
+          <div class="field"><label>Ancestry / Race</label>
+            <select id="m-race">${raceOptionsHtml(ch.race)}</select>
+          </div>
+          <div class="field"><label>Background</label>
+            <select id="m-background">
+              <option value="">—</option>
+              ${getBackgroundList().map(b => `<option value="${escapeAttr(b.name)}" ${ch.background === b.name ? 'selected' : ''}>${escapeHtml(b.name)}</option>`).join('')}
+              ${ch.background && !getBackgroundList().some(b => b.name === ch.background) ? `<option value="${escapeAttr(ch.background)}" selected>${escapeHtml(ch.background)}</option>` : ''}
+            </select>
+          </div>
+          <div class="field"><label>Alignment</label><input type="text" id="m-alignment" value="${escapeAttr(ch.alignment)}" placeholder="e.g. NG" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Home World</label><select id="m-world"><option value="">—</option>${WORLDS.map(w => `<option value="${w}" ${ch.world === w ? 'selected' : ''}>${w}</option>`).join('')}</select></div>
+          <div class="field"><label>Corruption (0–6)</label><input type="number" id="m-corruption" min="0" max="6" value="${ch.corruption}" title="Umbrarian Corruption Track (DMG)" /></div>
+        </div>
+        <div class="umbrarian-box">
+          <label class="checkbox-row">
+            <input type="checkbox" id="m-umbrarian" ${ch.isUmbrarian ? 'checked' : ''} />
+            <span><strong>Apply Umbrarian template</strong> — host of a Dark Shard (DMG). Not a race; stacks with any ancestry.</span>
+          </label>
+          <div id="m-umbrarian-fields" class="umbrarian-fields ${ch.isUmbrarian ? '' : 'hidden'}">
+            <div class="form-row triple">
+              <div class="field"><label>Stage</label>
+                <select id="m-umb-stage">
+                  <option value="dormant" ${ch.umbrarianStage==='dormant'?'selected':''}>Dormant</option>
+                  <option value="awakened" ${(!ch.umbrarianStage||ch.umbrarianStage==='awakened')?'selected':''}>Awakened</option>
+                  <option value="ascendant" ${ch.umbrarianStage==='ascendant'?'selected':''}>Ascendant</option>
+                </select>
+              </div>
+              <div class="field"><label>Dark Shard / Sword</label>
+                <select id="m-umb-shard">
+                  <option value="">— Select —</option>
+                  ${(window.UMBRARIANS?.shards||[]).map(s => `<option value="${s.name}" ${ch.shard===s.name?'selected':''}>${s.name} (${s.world})</option>`).join('')}
+                </select>
+              </div>
+              <div class="field"><label>Shard Ability (DC)</label>
+                <select id="m-umb-ability">
+                  <option value="INT" ${ch.shardAbility==='INT'?'selected':''}>Intelligence</option>
+                  <option value="WIS" ${(!ch.shardAbility||ch.shardAbility==='WIS')?'selected':''}>Wisdom</option>
+                  <option value="CHA" ${ch.shardAbility==='CHA'?'selected':''}>Charisma</option>
+                </select>
+              </div>
+            </div>
+            <p class="muted small" id="m-umb-hint">Shard DC uses your highest among INT/WIS/CHA (auto). Adds traits & gifts to Features.</p>
+          </div>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <label class="section-label">Class Progression</label>
+        <div id="m-class-prog">${multiclassProgressionHtml(ch)}</div>
+      </div>
+            <div class="sheet-section">
+        <label class="section-label">Ability Scores</label>
+        ${abilityMethodBarHtml(ch.scoreMethod || 'manual')}
+        <div class="ability-grid" id="ability-grid">${abilityRowHtml('m', ch)}</div>
+        <p class="muted small">Totals include racial bonuses. Mods use the total score.</p>
+      </div>
+      <div class="sheet-section">
+        <div class="form-row triple">
+          <div class="field"><label>HP (current)</label><input type="number" id="m-hp" min="0" value="${ch.hp}" /></div>
+          <div class="field"><label>HP (max)</label><input type="number" id="m-hpmax" min="0" value="${ch.hpMax}" /></div>
+          <div class="field"><label>Armor Class</label><input type="number" id="m-ac" min="0" value="${ch.ac}" /></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Speed</label><input type="text" id="m-speed" value="${escapeAttr(ch.speed)}" placeholder="30 ft." /></div>
+          <div class="field"><label>Proficiency Bonus</label><input type="number" id="m-prof" min="2" max="10" value="${ch.profBonus}" /></div>
+        </div>
+      </div>
+      <div class="sheet-section">
+        <div class="field"><label>Saving Throws</label><input type="text" id="m-saves" value="${escapeAttr(ch.saves)}" placeholder="e.g. DEX, WIS" /></div>
+        <label class="section-label">Skill Proficiencies</label>
+        <div id="m-skill-picker">${skillPickerHtml(ch.class, selectedSkills)}</div>
+        <div class="field" style="margin-top:0.5rem"><label>Skills (text summary)</label><textarea id="m-skills" rows="2" placeholder="Auto-filled from checkboxes, or type freely">${escapeHtml(ch.skills)}</textarea></div>
+        <div class="field"><label>Attacks &amp; Spell Attack</label><textarea id="m-attacks" rows="2" placeholder="Longbow +7 (1d8+3), Fire Bolt +5 (1d10)">${formatRichText(ch.attacks)}</textarea></div>
+        <div class="sheet-section" id="m-spell-section">
+          <label class="section-label">Spellcasting</label>
+          ${spellSlotsEditorHtml(ch)}
+        </div>
+        <div class="field"><label>Features &amp; Traits</label><textarea id="m-features" rows="3" placeholder="Class features, racial traits, feats…">${formatRichText(ch.features)}</textarea></div>
+        ${asiEditorHtml(ch)}
+        ${featsEditorHtml(ch)}
+        ${resourcesEditorHtml(ch)}
+        <div class="field full-width">
+          <label>Inventory &amp; Equipment</label>
+          <div id="m-inventory-panel" class="inventory-panel">
+            <div id="m-inv-display">${inventoryListHtml(ch.inventory || [])}</div>
+            <div class="equip-browser">
+              <div class="form-row">
+                <div class="field"><label>Quick Search</label>
+                  <input type="search" id="m-equip-search" placeholder="Search armor, weapons, +1 sword, magic…" autocomplete="off" />
+                </div>
+                <div class="field"><label>Category</label>
+                  <select id="m-equip-cat">
+                    <option value="all">All</option>
+                    <option value="armor">Armor</option>
+                    <option value="shield">Shields</option>
+                    <option value="weapon">Weapons</option>
+                    <option value="gear">Adventuring Gear</option>
+                    <option value="tool">Tools</option>
+                    <option value="magic">Magic Items (incl. +1 weapons)</option>
+                  </select>
+                </div>
+              </div>
+              <div id="m-equip-results" class="equip-results">${equipmentSearchHtml('', 'all')}</div>
+            </div>
+            <textarea id="m-equipment" rows="2" class="hidden" placeholder="Legacy notes">${escapeHtml(ch.equipment)}</textarea>
+          </div>
+        </div>
+        <div class="field"><label>Notes (bonds, ideals, flaws, status)</label><textarea id="m-notes" rows="2">${formatRichText(ch.notes)}</textarea></div>
+      </div>
+    `;
+
+    const confirmed = await openModal({
+      title: existing ? `Character Sheet — ${ch.name || 'Edit'}` : 'New Character Sheet',
+      bodyHtml: body,
+      wide: true,
+      xwide: true,
+      onConfirm: () => {
+        const name = $('#m-name')?.value?.trim();
+        if (!name) { toast('Name required'); return false; }
+        const mcList = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+        const level = clamp(
+          mcList.length
+            ? mcList.reduce((s, c) => s + (Number(c.level) || 0), 0)
+            : (parseInt($('#m-level')?.value, 10) || 1),
+          1, 40
+        ) || 1;
+        const playerVal = ($('#m-player')?.value || '').trim();
+        const checked = [...document.querySelectorAll('.m-skill-cb:checked, .skill-check:checked')].map(cb => cb.value);
+        let skillsText = ($('#m-skills')?.value || '').trim();
+        if (checked.length) {
+          skillsText = checked.join(', ');
+        }
+        const primary = mcList[0] || {};
+        const data = {
+          name,
+          player: playerVal,
+          avatar: ($('#m-avatar-data')?.value || window.__draftAvatar || ''),
+          type: existing?.type || (playerVal === 'NPC' ? 'ally' : 'pc'),
+          classes: mcList.length ? mcList : [{ name: ($('#m-class')?.value || '').trim() || 'Adventurer', level, subclass: ($('#m-subclass')?.value || '').trim() }],
+          class: primary.name || ($('#m-class')?.value || '').trim() || '',
+          subclass: primary.subclass || ($('#m-subclass')?.value || '').trim() || '',
+          level,
+          race: ($('#m-race')?.value || '').trim(),
+          // race required — validated below,
+          background: ($('#m-background')?.value || '').trim(),
+          alignment: ($('#m-alignment')?.value || '').trim(),
+          world: ($('#m-world')?.value || ''),
+          corruption: clamp(parseInt($('#m-corruption')?.value, 10) || 0, 0, 6),
+          isUmbrarian: !!$('#m-umbrarian')?.checked,
+          umbrarianStage: $('#m-umb-stage')?.value || '',
+          shard: $('#m-umb-shard')?.value || '',
+          shardAbility: ($('#m-umb-ability')?.value) || bestShardAbility({
+            int: parseInt($('#m-total-int')?.textContent, 10) || 10,
+            wis: parseInt($('#m-total-wis')?.textContent, 10) || 10,
+            cha: parseInt($('#m-total-cha')?.textContent, 10) || 10
+          }),
+          str: parseInt($('#m-total-str')?.textContent, 10) || parseInt($('#m-str')?.value, 10) || 10,
+          dex: parseInt($('#m-total-dex')?.textContent, 10) || parseInt($('#m-dex')?.value, 10) || 10,
+          con: parseInt($('#m-total-con')?.textContent, 10) || parseInt($('#m-con')?.value, 10) || 10,
+          int: parseInt($('#m-total-int')?.textContent, 10) || parseInt($('#m-int')?.value, 10) || 10,
+          wis: parseInt($('#m-total-wis')?.textContent, 10) || parseInt($('#m-wis')?.value, 10) || 10,
+          cha: parseInt($('#m-total-cha')?.textContent, 10) || parseInt($('#m-cha')?.value, 10) || 10,
+          hp: parseInt($('#m-hp')?.value, 10) || 0,
+          hpMax: parseInt($('#m-hpmax')?.value, 10) || 0,
+          ac: parseInt($('#m-ac')?.value, 10) || 10,
+          speed: ($('#m-speed')?.value || '').trim() || '30 ft.',
+          profBonus: parseInt($('#m-prof')?.value, 10) || profBonusForLevel(level),
+          saves: ($('#m-saves')?.value || '').trim(),
+          skills: skillsText,
+          attacks: ($('#m-attacks')?.value || '').trim(),
+          features: ($('#m-features')?.value || '').trim(),
+          spellcastingAbility: $('#m-spell-ab')?.value || '',
+          cantrips: ($('#m-cantrips')?.value || '').trim() || '',
+          spells: ($('#m-spells')?.value || '').trim() || '',
+          spellSlotsUsed: collectSpellSlotsUsed(),
+          equipment: ($('#m-equipment')?.value || '').trim() || (window.__draftInventory || []).map(i => i.name + (i.qty > 1 ? ' ×' + i.qty : '') + (i.equipped ? ' (equipped)' : '')).join(', '),
+          inventory: (window.__draftInventory || []).map(normalizeInventoryItem),
+          notes: ($('#m-notes')?.value || '').trim(),
+          spellIds: ($('#m-spell-ids')?.value || '').split(',').map(s => s.trim()).filter(Boolean)
+        };
+        try {
+          if (typeof mergeCharacterFormExtras === 'function') data = mergeCharacterFormExtras(data);
+          else if (window.DSCExtensions?.collectCharacterExtras) {
+            Object.assign(data, window.DSCExtensions.collectCharacterExtras());
+          }
+        } catch (e) { console.warn('extras', e); }
+        if (document.getElementById('m-spell-prep-mode')) {
+          data.spellPrepMode = document.getElementById('m-spell-prep-mode').value || 'known';
+        }
+        if (document.getElementById('m-prepared-spells')) {
+          data.preparedSpells = document.getElementById('m-prepared-spells').value || '';
+        }
+        if (document.getElementById('m-inspiration')) {
+          data.inspiration = !!document.getElementById('m-inspiration').checked;
+        }
+        if (document.getElementById('m-ds-ok')) {
+          data.deathSaves = {
+            successes: parseInt(document.getElementById('m-ds-ok').value, 10) || 0,
+            failures: parseInt(document.getElementById('m-ds-fail')?.value, 10) || 0
+          };
+        }
+        if (document.querySelector('.m-cond')) {
+          data.conditions = [...document.querySelectorAll('.m-cond:checked')].map(c => c.value);
+        }
+        const attVals = [document.getElementById('m-attune-1')?.value, document.getElementById('m-attune-2')?.value, document.getElementById('m-attune-3')?.value]
+          .map(s => (s || '').trim()).filter(Boolean).slice(0, 3);
+        if (document.getElementById('m-attune-1')) data.attunement = attVals;
+        if (typeof collectAsiFromForm === 'function') {
+          data.asiChoices = collectAsiFromForm();
+          data.abilityBase = (typeof abilityBaseFromCharacter === 'function')
+            ? abilityBaseFromCharacter({ ...data, asiChoices: data.asiChoices, str: data.str, dex: data.dex, con: data.con, int: data.int, wis: data.wis, cha: data.cha })
+            : (data.abilityBase || null);
+          // abilityBase should be scores without ASI — capture from baseline if available
+          if (window.__asiBaseline) data.abilityBase = { ...window.__asiBaseline };
+        }
+        if (typeof collectFeatsFromForm === 'function') {
+          const rawFeats = collectFeatsFromForm();
+          data.feats = (typeof mergeAsiFeatsIntoFeats === 'function')
+            ? mergeAsiFeatsIntoFeats(data.asiChoices || [], rawFeats)
+            : rawFeats;
+        }
+        if (typeof collectResourcesFromForm === 'function') data.resourceUsed = collectResourcesFromForm();
+        // Rest application
+        const restKind = document.getElementById('m-char-extras')?.dataset?.rest;
+        if (restKind === 'short' && window.DSCExtensions?.applyShortRest) data = window.DSCExtensions.applyShortRest(data);
+        if (restKind === 'long' && window.DSCExtensions?.applyLongRest) data = window.DSCExtensions.applyLongRest(data);
+
+        // Validation before permanent lock / save
+        {
+          const missing = (typeof validateCharacterForLock === 'function')
+            ? validateCharacterForLock(ch, data)
+            : [];
+          if (missing.length) {
+            toast('Cannot save — complete: ' + missing.join('; '));
+            const box = document.getElementById('modal-body');
+            let warn = document.getElementById('cs-missing-warn');
+            if (!warn && box) {
+              warn = document.createElement('div');
+              warn.id = 'cs-missing-warn';
+              warn.className = 'cs-missing-warn';
+              box.prepend(warn);
+            }
+            if (warn) warn.innerHTML = '<strong>Missing required fields:</strong><ul>' +
+              missing.map(m => '<li>' + escapeHtml(m) + '</li>').join('') + '</ul>';
+            // Highlight empty required controls
+            ['m-name','m-race'].forEach(id => {
+              const el = document.getElementById(id);
+              if (el && !(el.value || '').trim()) {
+                el.style.outline = '2px solid #c45';
+                el.addEventListener('change', () => { el.style.outline = ''; }, { once: true });
+              }
+            });
+            document.querySelectorAll('.mc-class').forEach(el => {
+              if (!(el.value || '').trim()) el.style.outline = '2px solid #c45';
+            });
+            return false;
+          }
+        }
+        // Player app: first complete save locks the sheet (DM-only identity edits after)
+        if (isPlayerApp() && !data.playerSheetLocked && !ch.playerSheetLocked) {
+          const ok = window.confirm(
+            'Lock this character sheet?\n\nAfter you confirm, the Player app can only change:\n• Equipment & inventory\n• HP / conditions\n• Level Up & multiclass levels\n• Unclaimed ASI / Feat slots\n\nRace, base ability scores, background, and free feat picks become DM-only.\n\nOK = Save & lock\nCancel = Go back and keep editing'
+          );
+          if (!ok) return false;
+          data.playerSheetLocked = true;
+          data.sheetLocked = true;
+        }
+
+        if (existing) Object.assign(existing, data);
+        else c.party.push({ id: uid(), ...data });
+        c.updatedAt = new Date().toISOString();
+        try { save(); } catch (err) {
+          console.error(err);
+          toast('Storage save failed: ' + (err.message || err));
+          return false;
+        }
+        toast('Character saved');
+        return true;
+      },
+      afterOpen: () => {
+        window.__draftInventory = (ch.inventory || []).map(normalizeInventoryItem);
+        window.__draftAvatar = ch.avatar || '';
+        const avData = $('#m-avatar-data');
+        if (avData) avData.value = window.__draftAvatar;
+        wireCharacterFormHelpers();
+        wireMulticlassEditor(existing);
+        const legacyRow = document.getElementById('m-class-legacy-row');
+        if (legacyRow) { legacyRow.hidden = true; legacyRow.style.display = 'none'; }
+        wireInventoryUI();
+        wireAvatarPicker();
+        wireSpellPicker();
+
+        window.__asiBaseline = null;
+        window.__editingCharacter = ch;
+        window.__allowFreeFeats = !isPlayerApp();
+        if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
+        if (typeof wireAsiEditor === 'function') wireAsiEditor(ch);
+        if (typeof wireFeatsEditor === 'function') wireFeatsEditor();
+        if (typeof wireSlotSteppers === 'function') wireSlotSteppers(document.getElementById('modal-body'));
+        // Moon path <-> subclass sync
+        function syncMoonPathFromSubclass() {
+          // Prefer multiclass Moon Guardian row subclass, else legacy
+          const list = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+          const mg = list.find(c => c.name === 'Moon Guardian');
+          const sc = (mg?.subclass || $('#m-subclass')?.value || '').trim();
+          const pathSel = $('#m-moon-path');
+          const pathWrap = $('#m-moon-path-wrap');
+          const isMG = !!mg || $('#m-class')?.value === 'Moon Guardian' || list.some(c => c.name === 'Moon Guardian');
+          if (pathWrap) pathWrap.classList.toggle('hidden', !isMG);
+          if (!pathSel || !isMG) return;
+          if (sc && [...pathSel.options].some(o => o.value === sc)) {
+            pathSel.value = sc;
+          } else if (sc) {
+            const opt = [...pathSel.options].find(o => o.value && (sc === o.value || sc.includes(o.value) || o.value.includes(sc)));
+            if (opt) pathSel.value = opt.value;
+          }
+        }
+        function syncSubclassFromMoonPath() {
+          const pathSel = $('#m-moon-path');
+          const path = pathSel?.value || '';
+          if (!path) return;
+          // Always keep path section visible while any MG row exists
+          const pathWrap = $('#m-moon-path-wrap');
+          const list = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+          const hasMG = list.some(c => c.name === 'Moon Guardian') || $('#m-class')?.value === 'Moon Guardian';
+          if (pathWrap) pathWrap.classList.toggle('hidden', !hasMG);
+          // Update ONLY Moon Guardian multiclass rows
+          document.querySelectorAll('#m-mc-rows .mc-row').forEach(row => {
+            const cls = (row.querySelector('.mc-class')?.value || '').trim();
+            if (cls !== 'Moon Guardian') return;
+            const mcSc = row.querySelector('.mc-subclass');
+            if (!mcSc) return;
+            if (![...mcSc.options].some(o => o.value === path)) {
+              mcSc.insertAdjacentHTML('beforeend', `<option value="${escapeAttr(path)}">${escapeHtml(path)}</option>`);
+            }
+            mcSc.value = path;
+          });
+          // Legacy field only if primary is Moon Guardian
+          const sc = $('#m-subclass');
+          if (sc && (list[0]?.name === 'Moon Guardian' || $('#m-class')?.value === 'Moon Guardian')) {
+            if (![...sc.options].some(o => o.value === path)) {
+              sc.insertAdjacentHTML('beforeend', `<option value="${escapeAttr(path)}">${escapeHtml(path)}</option>`);
+            }
+            sc.value = path;
+          }
+          if (typeof applyMoonPathToFeatures === 'function') applyMoonPathToFeatures();
+        }
+        $('#m-moon-path')?.addEventListener('change', syncSubclassFromMoonPath);
+        $('#m-subclass')?.addEventListener('change', () => {
+          syncMoonPathFromSubclass();
+          const sc = $('#m-subclass')?.value || '';
+          if (/path of/i.test(sc) && typeof applyMoonPathToFeatures === 'function') applyMoonPathToFeatures();
+        });
+        document.getElementById('m-mc-rows')?.addEventListener('change', (e) => {
+          if (e.target.classList.contains('mc-class') || e.target.classList.contains('mc-subclass') || e.target.classList.contains('mc-level')) {
+            syncMoonPathFromSubclass();
+            if (e.target.classList.contains('mc-subclass')) {
+              const row = e.target.closest('.mc-row');
+              const cls = row?.querySelector('.mc-class')?.value;
+              if (cls === 'Moon Guardian') {
+                const pathWrap = $('#m-moon-path-wrap');
+                if (pathWrap) pathWrap.classList.remove('hidden');
+                const pathSel = $('#m-moon-path');
+                if (pathSel && e.target.value) {
+                  if ([...pathSel.options].some(o => o.value === e.target.value)) pathSel.value = e.target.value;
+                  else {
+                    pathSel.insertAdjacentHTML('beforeend', `<option value="${escapeAttr(e.target.value)}">${escapeHtml(e.target.value)}</option>`);
+                    pathSel.value = e.target.value;
+                  }
+                  if (typeof applyMoonPathToFeatures === 'function') applyMoonPathToFeatures();
+                }
+              }
+            }
+            // Keep path visible whenever MG present
+            const list2 = (typeof readMulticlassFromForm === 'function') ? readMulticlassFromForm() : [];
+            const pw = $('#m-moon-path-wrap');
+            if (pw) pw.classList.toggle('hidden', !list2.some(c => c.name === 'Moon Guardian'));
+          }
+        });
+        syncMoonPathFromSubclass();
+        // Level Up button
+        document.getElementById('m-level-up')?.addEventListener('click', () => {
+          if (typeof openLevelUpDialog === 'function') openLevelUpDialog(ch, existing);
+        });
+
+        // Player sheet lock — disable identity/build fields
+        if (typeof isPlayerSheetLocked === 'function' && isPlayerSheetLocked(ch)) {
+          const allowIds = new Set(['m-hp','m-hpmax','m-inventory','m-equipment','m-notes','m-corruption','m-umb-stage','m-inspiration','m-ds-ok','m-ds-fail']);
+          document.querySelectorAll('#modal-body input, #modal-body select, #modal-body textarea').forEach(el => {
+            const id = el.id || '';
+            if (allowIds.has(id)) return;
+            if (el.classList.contains('mc-level') || el.classList.contains('mc-class') || el.classList.contains('mc-subclass')) return;
+            if (el.closest('#m-asi-section')) return;
+            if (el.closest('.inventory-ui') || el.closest('#m-inv-section')) return;
+            if (el.closest('#m-spell-section') || el.closest('#m-char-extras') || el.closest('#m-feats-section') || el.closest('#m-asi-section')) return;
+            if (el.classList.contains('m-cond') || el.classList.contains('cs-view-cond')) return;
+            if (el.type === 'hidden') return;
+            el.disabled = true;
+          });
+          // Unlock unclaimed ASI slots only
+          document.querySelectorAll('.asi-slot-row').forEach(row => {
+            const id = row.dataset.asiId;
+            const choices = (typeof collectAsiFromForm === 'function') ? collectAsiFromForm() : (ch.asiChoices || []);
+            const claimed = (choices || []).some(c => c.id === id);
+            if (!claimed) {
+              row.querySelectorAll('input,select').forEach(el => { el.disabled = false; });
+            }
+          });
+          // Keep Level Up enabled
+          const lu = document.getElementById('m-level-up');
+          if (lu) lu.disabled = false;
+          // Feats list stays usable — assigns into open ASI slots
+          const featAdd = document.getElementById('m-feat-add');
+          if (featAdd) { featAdd.style.display = ''; featAdd.disabled = false; }
+          const featPick = document.getElementById('m-feat-pick');
+          if (featPick) featPick.disabled = false;
+          const featSearch = document.getElementById('m-feat-search');
+          if (featSearch) featSearch.disabled = false;
+          const banner = document.createElement('div');
+          banner.className = 'cs-lock-banner';
+          banner.innerHTML = '<strong>Sheet locked.</strong> On the Player app you may edit equipment, HP, Level Up / multiclass levels, and unclaimed ASI slots only. Ask the DM to change race, ability base scores, or background.';
+          document.getElementById('modal-body')?.prepend(banner);
+        }
+
+
+        
+      // moon-path-subclass-sync: Path select <-> Subclass field
+      function syncMoonPathFromSubclass() {
+        const sc = ($('#m-subclass')?.value || '').trim();
+        const pathSel = $('#m-moon-path');
+        const pathWrap = $('#m-moon-path-wrap');
+        const isMG = (typeof readMulticlassFromForm === 'function' ? readMulticlassFromForm() : [])
+          .some(c => c.name === 'Moon Guardian') || $('#m-class')?.value === 'Moon Guardian';
+        if (pathWrap) pathWrap.classList.toggle('hidden', !isMG);
+        if (!pathSel) return;
+        if (sc && [...pathSel.options].some(o => o.value === sc)) {
+          pathSel.value = sc;
+        }
+      }
+
+
+        if (typeof wireSlotSteppers === 'function') wireSlotSteppers(document.getElementById('modal-body'));
+        if (typeof refreshPreparedSpellCheckboxes === 'function') {
+          setTimeout(refreshPreparedSpellCheckboxes, 50);
+          document.getElementById('m-spell-prep-mode')?.addEventListener('change', refreshPreparedSpellCheckboxes);
+        }
+        // Background auto-fill from main select
+        (function wireMainBackgroundSelect() {
+          const sel = document.querySelector('#modal-body select#m-background');
+          if (!sel || sel.dataset.bgWired) return;
+          sel.dataset.bgWired = '1';
+          sel.addEventListener('change', () => {
+            const name = sel.value;
+            const list = (window.DSCExtensions && window.DSCExtensions.BACKGROUNDS) || [];
+            const bg = list.find(b => b.name === name);
+            if (!bg) return;
+            const skillList = Array.isArray(bg.skills) ? bg.skills : String(bg.skills || '').split(/,\s*/);
+            skillList.forEach(sk => {
+              document.querySelectorAll('.m-skill-cb, .skill-check').forEach(cb => {
+                if (cb.value && cb.value.toLowerCase() === sk.toLowerCase()) cb.checked = true;
+              });
+            });
+            const skillsTa = document.getElementById('m-skills');
+            if (skillsTa) {
+              const existing = (skillsTa.value || '').split(/,\s*/).map(s => s.trim()).filter(Boolean);
+              skillList.forEach(sk => { if (!existing.some(e => e.toLowerCase() === sk.toLowerCase())) existing.push(sk); });
+              skillsTa.value = existing.join(', ');
+            }
+            const feat = document.getElementById('m-features');
+            if (feat && bg.feature && !feat.value.includes(bg.feature)) {
+              const line = 'Background — ' + bg.feature + '. ' + (bg.featureText || '');
+              feat.value = (feat.value ? feat.value.trim() + '\n\n' : '') + line.trim();
+            }
+          });
+        })();
+
+      // Ensure spell preparation controls exist
+      if (!document.getElementById('m-spell-prep-mode')) {
+        const sec = document.getElementById('m-spell-section');
+        if (sec) {
+          const wrap = document.createElement('div');
+          wrap.id = 'm-char-extras';
+          const prepMode = (typeof ch !== 'undefined' && ch.spellPrepMode) ? ch.spellPrepMode : 'known';
+          const prepList = (typeof ch !== 'undefined' && ch.preparedSpells) ? ch.preparedSpells : '';
+          wrap.innerHTML = (window.DSCExtensions && window.DSCExtensions.characterExtrasHtml)
+            ? window.DSCExtensions.characterExtrasHtml(typeof ch !== 'undefined' ? ch : {})
+            : `<div class="sheet-section"><label class="section-label">Spell preparation</label>
+                <select id="m-spell-prep-mode"><option value="known" ${prepMode==='known'?'selected':''}>Known</option>
+                <option value="prepared" ${prepMode==='prepared'?'selected':''}>Prepared</option></select>
+                <textarea id="m-prepared-spells" rows="2" placeholder="Prepared spells…">${prepList.replace(/</g,'&lt;')}</textarea></div>`;
+          sec.parentNode.insertBefore(wrap, sec.nextSibling);
+          if (window.DSCExtensions?.wireCharacterExtras) {
+            window.DSCExtensions.wireCharacterExtras((patch) => {
+              const host = document.getElementById('m-char-extras');
+              if (host && patch?.rest) host.dataset.rest = patch.rest;
+            });
+          }
+        }
+      }
+
+        const grid = $('#ability-grid');
+        if (grid) {
+          grid.querySelectorAll('.ability-score').forEach(inp => {
+            inp.addEventListener('input', () => {
+              const ab = inp.dataset.ab;
+              const modEl = $(`#m-mod-${ab}`);
+              if (modEl) modEl.textContent = modStr(inp.value);
+            });
+          });
+        }
+        const umbCb = $('#m-umbrarian');
+        const umbFields = $('#m-umbrarian-fields');
+        const features = $('#m-features');
+        function applyUmbrarianTemplate() {
+          if (!umbCb?.checked || !features) return;
+          const stage = $('#m-umb-stage')?.value || 'awakened';
+          const shard = $('#m-umb-shard')?.value || 'Unknown Shard';
+          let ab = $('#m-umb-ability')?.value || '';
+          // Auto-select Shard ability from highest of INT / WIS / CHA
+          const mental = [
+            { a: 'INT', v: parseInt($('#m-total-int')?.textContent, 10) || parseInt($('#m-int')?.value, 10) || 10 },
+            { a: 'WIS', v: parseInt($('#m-total-wis')?.textContent, 10) || parseInt($('#m-wis')?.value, 10) || 10 },
+            { a: 'CHA', v: parseInt($('#m-total-cha')?.textContent, 10) || parseInt($('#m-cha')?.value, 10) || 10 }
+          ].sort((x, y) => y.v - x.v);
+          if (!ab || ab === 'WIS') {
+            // prefer auto when default or empty
+            ab = mental[0].a;
+            const sel = $('#m-umb-ability');
+            if (sel) sel.value = ab;
+          }
+          const shardDcPreview = 8 + (parseInt($('#m-prof')?.value, 10) || 2) + abilityModNum(mental.find(m => m.a === ab)?.v || 10);
+          const stageLabel = stage.charAt(0).toUpperCase() + stage.slice(1);
+          const u = window.UMBRARIANS || {};
+          const lines = [
+            `Stage: ${stageLabel}`,
+            `Shard: ${shard}`,
+            `Shard Ability: ${ab} (DC = 8 + PB + ${ab} mod; attack = PB + ${ab} mod)`,
+            'Shard Mark: Identifying mark; visible through mundane disguises while using Awakened/Ascendant Gifts.',
+            'Resonant Sense (1/Long Rest): Action, 30 ft. — GM reveals true Shard / echo / Sword influence / Guardian ward (not which). Blocked by Guardian/Ascendant wards.',
+            'Dark Bargain (1/Long Rest): After failing a d20 test, reroll (must use); Corruption +1. At Corruption 3+ reroll has advantage. At 5, GM may offer auto-success with severe complication.',
+            'Dominion (Corruption 4+): Shard may attach a Demand. Refuse: psychic damage = 2× level; no bargains until Long Rest. Never forces PC actions.',
+          ];
+          if (stage === 'awakened' || stage === 'ascendant') {
+            lines.push('Awakened Gifts: pick from Shard profile or generic list (1 on awakening; optional 2nd at major milestone). 1/Long Rest unless noted; overchannel via Dark Bargain.');
+            (u.awakenedGiftsGeneric || []).forEach(g => lines.push(`• ${g.name}: ${g.text}`));
+          }
+          if (stage === 'ascendant') {
+            lines.push('Ascendant Gifts: choose one (2nd only in mythic games). Expect regional consequences.');
+            (u.ascendantGiftsGeneric || []).forEach(g => lines.push(`• ${g.name}: ${g.text}`));
+          }
+          const shardInfo = (u.shards || []).find(s => s.name === shard);
+          if (shardInfo) {
+            lines.push(`Shard theme (${shardInfo.name}): ${shardInfo.theme}. Common awakening: ${shardInfo.awakens}`);
+          }
+          features.value = setFeatureSection(features.value, FEATURE_SECTION.umbrarian, lines);
+        }
+        function syncUmbUI() {
+          if (umbFields) umbFields.classList.toggle('hidden', !umbCb?.checked);
+          if (umbCb?.checked) applyUmbrarianTemplate();
+          else if (features) features.value = setFeatureSection(features.value, FEATURE_SECTION.umbrarian, null);
+        }
+        umbCb?.addEventListener('change', syncUmbUI);
+        $('#m-umb-stage')?.addEventListener('change', () => { if (umbCb?.checked) applyUmbrarianTemplate(); });
+        $('#m-umb-shard')?.addEventListener('change', () => { if (umbCb?.checked) applyUmbrarianTemplate(); });
+        $('#m-umb-ability')?.addEventListener('change', () => {
+          const sel = $('#m-umb-ability');
+          if (sel) sel.dataset.manual = '1';
+          if (umbCb?.checked) applyUmbrarianTemplate();
+        });
+      }
+    });
+
+    if (confirmed) {
+      toast(existing ? 'Character sheet saved' : 'Character added');
+      renderParty();
+    }
+  }
 
   
 
@@ -7034,7 +11141,346 @@ const FEATURE_SECTION = {
   }
 
 
-  function renderParty() { /* stripped — use roster import + combat add */ }
+  function renderParty() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+    ensureCampaignShape(c);
+
+    const list = $('#party-list');
+    const empty = $('#empty-party');
+    const vList = $('#villains-list');
+    const vEmpty = $('#empty-villains');
+    list.innerHTML = '';
+    vList.innerHTML = '';
+
+    {
+      const _pcs = c.party.filter(raw => {
+        const ch = normalizeCharacter(raw);
+        return !(ch.type === 'ally' || ch.player === 'NPC' || ch.type === 'contact' || ch.type === 'enemy' || ch.type === 'villain');
+      });
+      const _allies = c.party.filter(raw => {
+        const ch = normalizeCharacter(raw);
+        return (ch.type === 'ally' || ch.player === 'NPC' || ch.type === 'contact') && ch.type !== 'enemy' && ch.type !== 'villain';
+      });
+      const aList = $('#allies-list');
+      const aEmpty = $('#empty-allies');
+      if (aList) aList.innerHTML = '';
+      if (aEmpty) {
+        if (!_allies.length) aEmpty.classList.remove('hidden');
+        else aEmpty.classList.add('hidden');
+      }
+      // empty party = no PCs
+      if (_pcs.length === 0) empty.classList.remove('hidden');
+      else empty.classList.add('hidden');
+
+      function _mountRosterCard(target, raw, badge, kind) {
+        if (!target) return;
+        const ch = normalizeCharacter(raw);
+        Object.assign(raw, ch);
+        const card = document.createElement('div');
+        card.className = 'character-card sheet-card';
+        card.innerHTML = characterCardHtml(ch, badge, kind);
+card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacterSheet(ch));
+        card.querySelector('.edit-char').addEventListener('click', () => promptCharacter(raw));
+        card.querySelector('.level-up-char')?.addEventListener('click', () => openLevelUpDialog(raw, raw));
+        card.querySelector('.delete-char').addEventListener('click', async () => {
+          const ok = await openModal({
+            title: 'Remove Character?',
+            bodyHtml: `<p>Remove <strong>${escapeHtml(ch.name)}</strong> from the roster?</p>`,
+            confirmText: 'Remove',
+            onConfirm: () => {
+              c.party = c.party.filter(x => x.id !== raw.id);
+              c.updatedAt = new Date().toISOString();
+              save();
+              return true;
+            }
+          });
+          if (ok) { toast('Removed'); renderParty(); }
+        });
+        
+        target.appendChild(card);
+      }
+      _pcs.forEach(raw => _mountRosterCard(list, raw, 'PC', 'pc'));
+      _allies.forEach(raw => _mountRosterCard(aList, raw, 'Ally', 'ally'));
+    }
+
+    if (c.villains.length === 0) {
+      vEmpty.classList.remove('hidden');
+    } else {
+      vEmpty.classList.add('hidden');
+      c.villains.forEach(raw => {
+        const ch = normalizeCharacter(raw);
+        Object.assign(raw, ch);
+        const card = document.createElement('div');
+        card.className = 'character-card sheet-card villain-card';
+        card.innerHTML = characterCardHtml(ch, 'Villain', 'villain');
+        card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacterSheet(ch));
+        card.querySelector('.edit-char').addEventListener('click', () => promptVillain(raw));
+        card.querySelector('.level-up-char')?.addEventListener('click', () => openLevelUpDialog(raw, raw));
+        card.querySelector('.delete-char').addEventListener('click', async () => {
+          const ok = await openModal({
+            title: 'Remove Villain?',
+            bodyHtml: `<p>Remove <strong>${escapeHtml(ch.name)}</strong> from villains?</p>`,
+            confirmText: 'Remove',
+            onConfirm: () => {
+              c.villains = c.villains.filter(x => x.id !== raw.id);
+              c.updatedAt = new Date().toISOString();
+              save();
+              return true;
+            }
+          });
+          if (ok) { toast('Villain removed'); renderParty(); }
+        });
+        vList.appendChild(card);
+      });
+    }
+  }
+
+  // ─── Closure top-ups (2nd pass) — helpers the first closure scan missed ──
+  // (zero-indent defs in Toolkt were invisible to the 2-space def collector;
+  //  brace-depth scanner + vm.Script validation before insertion)
+
+
+
+  function isOriginal5eRace(r) {
+    if (!r || isDscRace(r)) return false;
+    const src = String(r.source || '').toLowerCase();
+    const name = String(r.name || '').toLowerCase();
+    const core = ['human','elf','dwarf','halfling','dragonborn','gnome','half-elf','half-orc','tiefling','orc','aasimar','goliath','firbolg','tabaxi','kenku','lizardfolk','yuan-ti','triton','bugbear','hobgoblin','goblin','kobold','genasi','changeling','shifter','warforged','kalashtar','centaur','minotaur','satyr','harengon','fairy','owlin','leonin','vedalken','loxodon','simic hybrid','verdan'];
+    if (core.some(c => name === c || name.startsWith(c + ' ('))) return true;
+    if (/phb|player.?s handbook|basic rules|srd|volo|mordenkainen|tasha|monsters of the multiverse|elemental evil|sword coast|guildmasters|eberron|mythic odysseys|van richten|fizban|spelljammer|dragonlance|planescape|bigby|book of many things/i.test(src)) {
+      if (/custom|agp|imported|aurora|homebrew/i.test(src)) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function isDscRaceStrict(r) {
+    if (!r) return false;
+    if (r.dsc === true || r.group === 'DSC') return true;
+    const world = String(r.world || '').toLowerCase();
+    const src = String(r.source || '').toLowerCase();
+    const dscWorlds = ['luminaris','umbraria','eternum','solara','aetheria','harmonia','celestia','eldoria'];
+    if (dscWorlds.includes(world)) return true;
+    if (/dark sun chronicles|dsc\b/.test(src) && !/imported|custom|agp/.test(src)) return true;
+    // Built-in PHB_RACES with Eldoria world field
+    if (r.world && dscWorlds.includes(world)) return true;
+    return false;
+  }
+
+  function parseAttackLines(ch) {
+    const lines = [];
+    const inv = ch.inventory || [];
+    const weapons = inv.filter(i => i.equipped && i.category === 'weapon');
+    const pb = ch.profBonus || 2;
+    const str = abilityModNum(ch.str);
+    const dex = abilityModNum(ch.dex);
+    weapons.forEach(w => {
+      const finesse = (w.props || '').toLowerCase().includes('finesse');
+      const ranged = (w.weaponType || '').includes('ranged') || (w.props || '').toLowerCase().includes('ammunition');
+      const mod = (finesse || ranged) ? Math.max(str, dex) : str;
+      const atk = mod + pb;
+      lines.push({
+        name: w.name,
+        bonus: atk >= 0 ? `+${atk}` : `${atk}`,
+        damage: `${w.damage || '?'}${mod >= 0 ? '+' + mod : mod} ${w.damageType || ''}`.trim(),
+        range: ranged ? ((w.props || '').match(/\((\d+\/\d+)\)/) || [])[1] || 'ranged' : '5 ft.',
+        props: w.props || w.weaponType || ''
+      });
+    });
+    // Also parse free-text attacks
+    String(ch.attacks || '').split('\n').forEach(line => {
+      line = line.trim();
+      if (!line || /extra attack|sneak attack|note:/i.test(line)) return;
+      const name = line.split(':')[0].trim();
+      if (weapons.some(w => w.name === name)) return;
+      if (name.length < 2) return;
+      const bonusM = line.match(/([+-]\d+)\s*to hit/i);
+      const dmgM = line.match(/,\s*([^,]+)$/) || line.match(/hit,\s*(.+)/i);
+      lines.push({
+        name,
+        bonus: bonusM ? bonusM[1] : '—',
+        damage: dmgM ? dmgM[1].trim() : line,
+        range: '—',
+        props: ''
+      });
+    });
+    return lines;
+  }
+
+  function getEquipmentList() {
+    return (typeof window !== 'undefined' && window.EQUIPMENT) ? window.EQUIPMENT : [];
+  }
+
+  function wireInventoryUI() {
+    const display = $('#m-inv-display');
+    const results = $('#m-equip-results');
+    const search = $('#m-equip-search');
+    const cat = $('#m-equip-cat');
+    if (!display) return;
+
+    function sync() {
+      if (!window.__draftInventory) window.__draftInventory = [];
+      display.innerHTML = inventoryListHtml(window.__draftInventory);
+      // refresh AC from equipment
+      const acEl = $('#m-ac');
+      if (acEl) {
+        delete acEl.dataset.manual;
+        const totals = {};
+        ['str','dex','con','int','wis','cha'].forEach(a => {
+          totals[a] = parseInt($('#m-total-' + a)?.textContent, 10) || parseInt($('#m-' + a)?.value, 10) || 10;
+        });
+        acEl.value = calcAcFromInventory(window.__draftInventory, totals, $('#m-class')?.value || '');
+      }
+      // Rebuild attacks from equipped weapons if not manual
+      const attacksInp = $('#m-attacks');
+      if (attacksInp && attacksInp.dataset.manual !== '1') {
+        const equippedWeapons = (window.__draftInventory || []).filter(i => i.equipped && i.category === 'weapon');
+        if (equippedWeapons.length) {
+          const lvl = clamp(parseInt($('#m-level')?.value, 10) || 1, 1, 20);
+          const pb = parseInt($('#m-prof')?.value, 10) || 2;
+          const str = abilityModNum(parseInt($('#m-total-str')?.textContent, 10) || 10);
+          const dex = abilityModNum(parseInt($('#m-total-dex')?.textContent, 10) || 10);
+          const lines = equippedWeapons.map(w => {
+            const finesse = (w.props || '').toLowerCase().includes('finesse');
+            const ranged = (w.weaponType || '').includes('ranged') || (w.props || '').toLowerCase().includes('ammunition');
+            const mod = (finesse || ranged) ? Math.max(str, dex) : str;
+            const modDmg = mod >= 0 ? `+${mod}` : `${mod}`;
+            const atk = mod + pb;
+            const atkStr = atk >= 0 ? `+${atk}` : `${atk}`;
+            return `${w.name}: ${atkStr} to hit, ${w.damage || '?'}${modDmg} ${w.damageType || ''}`.trim();
+          });
+          attacksInp.value = lines.join('\n');
+        }
+      }
+      bindInvItemHandlers();
+    }
+
+    function bindInvItemHandlers() {
+      display.querySelectorAll('.inv-remove').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const uid_ = btn.dataset.uid;
+          window.__draftInventory = window.__draftInventory.filter(i => i.uid !== uid_);
+          sync();
+        });
+      });
+      display.querySelectorAll('.inv-equipped').forEach(cb => {
+        cb.addEventListener('change', () => {
+          const uid_ = cb.dataset.uid;
+          const item = window.__draftInventory.find(i => i.uid === uid_);
+          if (!item) return;
+          item.equipped = cb.checked;
+          // only one armor / one shield
+          if (item.equipped && item.category === 'armor') {
+            window.__draftInventory.forEach(i => { if (i.category === 'armor' && i.uid !== uid_) i.equipped = false; });
+          }
+          if (item.equipped && item.category === 'shield') {
+            window.__draftInventory.forEach(i => { if (i.category === 'shield' && i.uid !== uid_) i.equipped = false; });
+          }
+          sync();
+        });
+      });
+      display.querySelectorAll('.inv-qty').forEach(inp => {
+        inp.addEventListener('change', () => {
+          const item = window.__draftInventory.find(i => i.uid === inp.dataset.uid);
+          if (item) item.qty = Math.max(1, parseInt(inp.value, 10) || 1);
+          sync();
+        });
+      });
+    }
+
+    function refreshSearch() {
+      if (results) results.innerHTML = equipmentSearchHtml(search?.value || '', cat?.value || 'all');
+      results?.querySelectorAll('.add-equip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.equipId;
+          const catItem = getEquipmentList().find(e => e.id === id);
+          if (!catItem) return;
+          const invItem = catalogItemToInventory(catItem);
+          // stacking gear by id
+          if (catItem.category === 'gear' || catItem.category === 'tool') {
+            const existing = window.__draftInventory.find(i => i.id === id && !i.equipped);
+            if (existing) { existing.qty += 1; sync(); return; }
+          }
+          window.__draftInventory.push(invItem);
+          sync();
+        });
+      });
+    }
+
+    search?.addEventListener('input', refreshSearch);
+    cat?.addEventListener('change', refreshSearch);
+    refreshSearch();
+    sync();
+  }
+
+  function wireAvatarPicker() {
+    const file = $('#m-avatar-file');
+    const uploadBtn = $('#m-avatar-upload');
+    const clearBtn = $('#m-avatar-clear');
+    const preview = $('#m-avatar-preview');
+    const nameInp = $('#m-name');
+    uploadBtn?.addEventListener('click', () => file?.click());
+    file?.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      if (f.size > 1.5 * 1024 * 1024) {
+        toast('Image too large (max ~1.5 MB)');
+        file.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        // Downscale via canvas for storage
+        const img = new Image();
+        img.onload = () => {
+          const max = 256;
+          let w = img.width, h = img.height;
+          if (w > max || h > max) {
+            const r = Math.min(max / w, max / h);
+            w = Math.round(w * r);
+            h = Math.round(h * r);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          const data = canvas.toDataURL('image/jpeg', 0.85);
+          window.__draftAvatar = data;
+          const avData = $('#m-avatar-data');
+          if (avData) avData.value = data;
+          if (preview) {
+            preview.classList.add('has-avatar');
+            preview.innerHTML = `<img src="${data}" alt="" class="cs-avatar-img" />`;
+          }
+          clearBtn?.classList.remove('hidden');
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+    });
+    clearBtn?.addEventListener('click', () => {
+      window.__draftAvatar = '';
+      const avData = $('#m-avatar-data');
+      if (avData) avData.value = '';
+      if (file) file.value = '';
+      const letter = (nameInp?.value || '?').charAt(0).toUpperCase() || '?';
+      if (preview) {
+        preview.classList.remove('has-avatar');
+        preview.innerHTML = `<span id="m-avatar-letter">${escapeHtml(letter)}</span>`;
+      }
+      clearBtn.classList.add('hidden');
+    });
+    nameInp?.addEventListener('input', () => {
+      if (window.__draftAvatar) return;
+      const letter = (nameInp.value || '?').charAt(0).toUpperCase() || '?';
+      const span = $('#m-avatar-letter');
+      if (span) span.textContent = letter;
+      else if (preview && !preview.classList.contains('has-avatar')) {
+        preview.innerHTML = `<span id="m-avatar-letter">${escapeHtml(letter)}</span>`;
+      }
+    });
+  }
 
   // ─── Factions (with generator) ───────────────────────────────────────────
   async function promptFaction(existing = null) {

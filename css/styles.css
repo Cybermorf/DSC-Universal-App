@@ -2769,9 +2769,8 @@ body[data-app="combat-tracker"]:not(.sidebar-collapsed) #sidebar-collapse-btn {
 }
 
 /* Hide non-combat views (campaigns/overview/sessions/bestiary/umbrarians/
-   dsc-classes restored from Toolkt; remaining stripped views stay hidden
-   until their port slices land) */
-body[data-app="combat-tracker"] #view-party,
+   dsc-classes/party restored from Toolkt; remaining stripped views stay
+   hidden until their port slices land) */
 body[data-app="combat-tracker"] #view-factions,
 body[data-app="combat-tracker"] #view-forces,
 body[data-app="combat-tracker"] #view-notes {

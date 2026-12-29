@@ -21,7 +21,7 @@
           '#menu-toggle', '.menu-toggle', 'button[aria-label="Menu"]', 'button[title="Menu"]',
           '#sidebar-collapse-btn', '.sidebar-collapse-btn',
           '#sidebar', '.sidebar', 'aside.sidebar',
-          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes',
+          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes', '#view-party',
           '.app-header', 'header.app-header', 'header',
           '.header-left', '.header-right', '#dice-toggle', '#dice-panel', '.dice-panel',
           '#view-map .view-header', '.view-desc', 'nav', '.app-nav',
@@ -188,6 +188,10 @@
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
           Sessions
         </button>
+        <button class="nav-item" data-view="party">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Party &amp; Roster
+        </button>
         <button class="nav-item" data-view="tools">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
           Tools
@@ -276,8 +280,35 @@
         </div>
       </section>
 
-      <!-- Party & Roster View -->
-
+      <!-- Party & Roster View (roster export/import lives in Tools; see
+           #roster-export-btn wiring in renderTools — IDs kept unique) -->
+      <section id="view-party" class="view">
+        <div class="view-header">
+          <h1>Party &amp; Roster</h1>
+          <button id="import-character-btn" class="btn secondary">Import Character</button>
+          <input type="file" id="import-character-file" accept=".json,application/json" hidden />
+          <button id="new-character-btn" class="btn primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Add Character
+          </button>
+        </div>
+        <p class="view-desc">Player characters, allies/contacts, and villains. Generate NPCs in Tools and add them as allies or villains. Use Combat to pull combatants from either list.</p>
+        <h2 class="roster-heading">Player Characters</h2>
+        <div id="party-list" class="party-list"></div>
+        <div id="empty-party" class="empty-state hidden">
+          <p>No player characters yet. Add a PC sheet or import one.</p>
+        </div>
+        <h2 class="roster-heading">Allies &amp; Contacts</h2>
+        <div id="allies-list" class="party-list"></div>
+        <div id="empty-allies" class="empty-state hidden">
+          <p>No allies yet. Mark an NPC as type <strong>ally</strong> or set player to NPC.</p>
+        </div>
+        <h2 class="roster-heading villains-heading">Villains &amp; Enemies</h2>
+        <div id="villains-list" class="party-list"></div>
+        <div id="empty-villains" class="empty-state hidden">
+          <p>No villains yet. Generate an NPC and choose <strong>Add as Villain</strong>.</p>
+        </div>
+      </section>
 
       <!-- Combat Tracker View -->
       <section id="view-combat" class="view active">
@@ -570,7 +601,7 @@
         <div class="view-header">
           <h1>Tools</h1>
         </div>
-        <p class="view-desc">Import rosters, sync Open5e / CritterDB for combat bestiaries, and manage class tables. Sheet editing stays in Toolkit / Player Companion.</p>
+        <p class="view-desc">Import rosters, sync Open5e / CritterDB for combat bestiaries, and manage class tables. Character sheet editing lives in Party &amp; Roster.</p>
 
         <div class="card tool-card" style="margin-bottom:1rem">
           <h3>Party &amp; Roster</h3>
