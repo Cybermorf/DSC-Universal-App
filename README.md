@@ -112,6 +112,15 @@ Goal: one canonical data layer, no drift, before any UI work.
    `#view-umbrarians` / `#view-dsc-classes` removed from the
    combat-tracker hide rule and added to the player-shell kill list.
    Player mode keeps them hidden.)**
+    **(Character sheets & party roster — done in commit `aa01509`:
+    `renderParty()` / `promptCharacter()` and the full sheet machinery
+    (sheet add/edit/view/print, level-up, ASI/feats/resources editors,
+    spell prep & slot tracking, multiclass, umbrarian sheet blocks,
+    villain prompt) restored verbatim from Toolkt — 114 functions, each
+    verified single-def; `setView` allowlist widened with `party`, nav
+    item and `#view-party` markup added, `#view-party` removed from the
+    combat-tracker hide rule and added to the player-shell kill list.
+    Player mode keeps it hidden.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
