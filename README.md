@@ -95,6 +95,11 @@ Goal: one canonical data layer, no drift, before any UI work.
 2. Port DSCToolkt sections as role-gated views: campaigns/session log/notes,
    full character sheets, villains, bestiary management, DIE forces/factions,
    Umbrarian tracking, compendium tools, CritterDB import tooling.
+   **(Campaigns cluster — campaigns/overview/sessions — done in commit
+   `3a17c25`: views and renderers restored verbatim from Toolkt, `setView`
+   allowlist widened, leftover combat-tracker hide-rule selectors removed
+   for the restored ids, and `load()` now bridges campaigns collected
+   under `dsc_unified_v1`. Player mode keeps them hidden.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
