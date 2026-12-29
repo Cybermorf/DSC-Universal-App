@@ -2194,7 +2194,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'bestiary'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'bestiary', 'umbrarians', 'dsc-classes'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -5295,6 +5295,13 @@ function beginCombatantTurn(cb, ch) {
 
   function getPhbClasses() {
     return (typeof window !== 'undefined' && window.PHB_CLASSES) ? window.PHB_CLASSES : [];
+  }
+  function getPhbRaces() {
+    return (typeof window !== 'undefined' && window.PHB_RACES) ? window.PHB_RACES : [];
+  }
+
+  function getMoonPaths() {
+    return (typeof window !== 'undefined' && window.MOON_PATHS) ? window.MOON_PATHS : [];
   }
 
 
@@ -14710,9 +14717,142 @@ const FEATURE_SECTION = {
   }
 
   
-  function renderDscClasses() { /* stripped */ }
+  function renderDscClasses() {
+    const root = $('#dsc-classes-content');
+    if (!root) return;
+    const classes = getPhbClasses().filter(c => c.setting);
+    const abilities = window.CLASS_ABILITIES || {};
+    if (!classes.length) {
+      root.innerHTML = '<p class="muted">No DSC signature classes loaded.</p>';
+      return;
+    }
+    root.innerHTML = classes.map(cls => {
+      const abs = abilities[cls.name] || [];
+      const prog = (cls.progression || []).map(([lvl, feat]) =>
+        `<tr><td>${lvl}</td><td>${escapeHtml(feat)}</td></tr>`).join('');
+      const abHtml = abs.length ? `<ul class="trait-list">${abs.map(a =>
+        `<li><strong>L${a.lvl} — ${escapeHtml(a.name)}.</strong> ${formatRichText(a.text)}</li>`).join('')}</ul>` : '';
+      let pathHtml = '';
+      if (cls.name === 'Moon Guardian') {
+        const paths = getMoonPaths();
+        pathHtml = `<div class="detail-block"><div class="detail-label">Moon Paths</div>
+          ${paths.map(p => `
+            <div class="path-block">
+              <h4>${escapeHtml(p.name)} <span class="muted small">(${escapeHtml(p.world)})</span></h4>
+              <p class="muted small">${escapeHtml(p.summary || '')}</p>
+              <ul class="trait-list compact">${(p.features||[]).map(f =>
+                `<li><strong>L${f.lvl} ${escapeHtml(f.name)}.</strong> ${formatRichText(f.text)}</li>`).join('')}</ul>
+            </div>`).join('')}
+        </div>`;
+      }
+      return `<article class="race-card dsc-class-card">
+        <header class="race-header">
+          <h2>${escapeHtml(cls.name)}</h2>
+          <p class="race-tagline">${escapeHtml(cls.summary || '')}</p>
+        </header>
+        <div class="detail-block">
+          <div class="detail-label">At a Glance</div>
+          <p class="detail-text">Hit Die <strong>${escapeHtml(cls.hitDie)}</strong> · Primary <strong>${escapeHtml(cls.primary)}</strong> · Saves <strong>${escapeHtml(cls.saves)}</strong></p>
+          <p class="detail-text muted small">Armor: ${escapeHtml(cls.armor || '—')} · Weapons: ${escapeHtml(cls.weapons || '—')}${cls.tools ? ' · Tools: ' + escapeHtml(cls.tools) : ''}</p>
+          ${cls.skills ? `<p class="detail-text muted small">Skills: choose ${cls.skillsChoose || '?'} from ${Array.isArray(cls.skills) ? cls.skills.join(', ') : cls.skills}</p>` : ''}
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Progression</div>
+          <table class="prog-table"><thead><tr><th>Level</th><th>Features</th></tr></thead><tbody>${prog}</tbody></table>
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Class Abilities</div>
+          ${abHtml || '<p class="muted">See Player’s Handbook for full text.</p>'}
+        </div>
+        ${pathHtml}
+      </article>`;
+    }).join('');
+  }
 
-function renderUmbrarians() { /* stripped */ }
+function renderUmbrarians() {
+    const root = $('#umbrarians-content');
+    if (!root) return;
+    const u = (typeof window !== 'undefined' && window.UMBRARIANS) ? window.UMBRARIANS : null;
+    const race = getPhbRaces().find(r => r.name === 'Umbralites');
+    if (!u) {
+      root.innerHTML = '<p class="muted">Umbrarians data not loaded.</p>';
+      return;
+    }
+    const stages = (u.stages || []).map(s => `<li><strong>${escapeHtml(s.name)}.</strong> ${formatRichText(s.text)}</li>`).join('');
+    const traits = (u.commonTraits || []).map(t => `<li><strong>${escapeHtml(t.name)}.</strong> ${formatRichText(t.text)}</li>`).join('');
+    const track = (u.corruptionTrack || []).map(r =>
+      `<tr><td>${r.score}</td><td>${escapeHtml(r.state)}</td><td>${escapeHtml(r.effect)}</td></tr>`).join('');
+    const shards = (u.shards || []).map(s =>
+      `<tr><td><strong>${escapeHtml(s.name)}</strong></td><td>${escapeHtml(s.world)}</td><td>${escapeHtml(s.awakens)}</td><td>${escapeHtml(s.theme)}</td></tr>`).join('');
+    let raceHtml = '';
+    if (race) {
+      raceHtml = `
+        <div class="detail-block">
+          <div class="detail-label">Related Race — Umbralites (PHB)</div>
+          <p class="detail-text"><em>${escapeHtml(race.tagline || '')}</em>. ${escapeHtml(race.intro || '')}</p>
+          <ul class="trait-list">
+            ${(race.traits || []).map(t => `<li><strong>${escapeHtml(t.name)}.</strong> ${formatRichText(t.text)}</li>`).join('')}
+          </ul>
+        </div>`;
+    }
+    root.innerHTML = `
+      <article class="race-card">
+        <header class="race-header">
+          <h2>${escapeHtml(u.name)}</h2>
+          <p class="race-tagline">${escapeHtml(u.subtitle || '')}</p>
+        </header>
+        <div class="detail-block callout">
+          <div class="detail-label">Critical Distinction</div>
+          <p class="detail-text">${escapeHtml(u.criticalDistinction)}</p>
+        </div>
+        <div class="detail-block"><div class="detail-label">Definition</div><p class="detail-text">${escapeHtml(u.definition)}</p></div>
+        <div class="detail-block"><div class="detail-label">Bound at Birth</div><p class="detail-text">${escapeHtml(u.boundAtBirth)}</p></div>
+        <div class="detail-block"><div class="detail-label">The Sleeping Shard</div><p class="detail-text">${escapeHtml(u.sleepingShard || '')}</p></div>
+        <div class="detail-block">
+          <div class="detail-label">Common Traits (every true Umbrarian)</div>
+          <ul class="trait-list">${traits}</ul>
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Stages</div>
+          <ul class="trait-list">${stages}</ul>
+          <p class="detail-text muted">${escapeHtml(u.gainingGifts || '')}</p>
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Corruption Track (0–6)</div>
+          <table class="prog-table">
+            <thead><tr><th>Score</th><th>State</th><th>Effect</th></tr></thead>
+            <tbody>${track}</tbody>
+          </table>
+          <p class="muted small">Corruption rises through bargains, rituals, surrender, catastrophic exposure, and certain gifts. It falls only through costly resistance, restoration, or story milestones—not routine rests.</p>
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Example Awakened Gifts (generic)</div>
+          <ul class="trait-list">
+            ${(u.awakenedGiftsGeneric||[]).map(g => `<li><strong>${escapeHtml(g.name)}.</strong> ${formatRichText(g.text)}</li>`).join('') || '<li class="muted">See Shard profiles in the DMG for full lists.</li>'}
+          </ul>
+        </div>
+        <div class="detail-block">
+          <div class="detail-label">Example Ascendant Gifts (generic)</div>
+          <ul class="trait-list">
+            ${(u.ascendantGiftsGeneric||[]).map(g => `<li><strong>${escapeHtml(g.name)}.</strong> ${formatRichText(g.text)}</li>`).join('') || ''}
+          </ul>
+        </div>
+        <div class="detail-block"><div class="detail-label">Dark Bargains</div><p class="detail-text">${escapeHtml(u.darkBargains)}</p></div>
+        <div class="detail-block"><div class="detail-label">Shard Demands (Dominion+)</div><p class="detail-text">${escapeHtml(u.shardDemands)}</p></div>
+        <div class="detail-block">
+          <div class="detail-label">The Seven Shards</div>
+          <table class="prog-table">
+            <thead><tr><th>Shard</th><th>World</th><th>Common Awakening</th><th>Theme</th></tr></thead>
+            <tbody>${shards}</tbody>
+          </table>
+        </div>
+        <div class="detail-block"><div class="detail-label">Umbraria Context</div><p class="detail-text">${formatRichText(u.umbrariaContext || '')}</p></div>
+        ${raceHtml}
+        <div class="detail-block"><div class="detail-label">Running NPC Umbrarians</div><p class="detail-text">${escapeHtml(u.npcGuidance || '')}</p></div>
+        <div class="detail-block"><div class="detail-label">Player Characters</div><p class="detail-text">${escapeHtml(u.pcGuidance || '')}</p></div>
+        <p class="muted small">${escapeHtml(u.sources || '')}</p>
+      </article>`;
+  }
 
   function addBestiaryToCombat(b) {
     const c = getActive();
