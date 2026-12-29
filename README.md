@@ -90,7 +90,8 @@ Goal: one canonical data layer, no drift, before any UI work.
 
 ### Phase 1 — Feature unification (universal shell on the CT base)
 
-1. Bring the Combat Tracker codebase in as the starting tree.
+1. Bring the Combat Tracker codebase in as the starting tree. **(Done in
+   commit `28bfbe7`: app shell in, data scripts rewired to `core/js/`.)**
 2. Port DSCToolkt sections as role-gated views: campaigns/session log/notes,
    full character sheets, villains, bestiary management, DIE forces/factions,
    Umbrarian tracking, compendium tools, CritterDB import tooling.
