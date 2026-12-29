@@ -2768,10 +2768,8 @@ body[data-app="combat-tracker"]:not(.sidebar-collapsed) #sidebar-collapse-btn {
   left: calc(var(--sidebar-w) - 0.25rem);
 }
 
-/* Hide non-combat views */
-body[data-app="combat-tracker"] #view-campaigns,
-body[data-app="combat-tracker"] #view-overview,
-body[data-app="combat-tracker"] #view-sessions,
+/* Hide non-combat views (campaigns/overview/sessions restored from Toolkt;
+   remaining stripped views stay hidden until their port slices land) */
 body[data-app="combat-tracker"] #view-party,
 body[data-app="combat-tracker"] #view-bestiary,
 body[data-app="combat-tracker"] #view-umbrarians,
@@ -3332,6 +3330,13 @@ body.dsc-app-player.vtt-player .app-header {
   left: auto !important;
   top: auto !important;
   z-index: auto !important;
+}
+/* Player shell: the battle map is the only visible view — every DM view
+   (combat, tools, and the ported Toolkt views: campaigns, overview,
+   sessions, …) stays hidden no matter which one is active. Scoped to the
+   app role toggle only, never the VTT client shell. */
+body.dsc-app-player .view:not(#view-map) {
+  display: none !important;
 }
 
 html.map-popout #menu-toggle,

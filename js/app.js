@@ -912,6 +912,28 @@
           }
         });
       }
+
+      // Bridge: campaigns that migrateLegacyState() collected under the unified
+      // key are invisible to this app until merged here. Additive by id — the
+      // combat-tracker copy always wins; the legacy keys stay untouched as
+      // backups and the bridge is a no-op once campaigns are merged into state.
+      const unifiedRaw = localStorage.getItem(DSC_UNIFIED_KEY);
+      if (unifiedRaw) {
+        const unified = JSON.parse(unifiedRaw);
+        state.campaigns = state.campaigns || [];
+        const have = new Set(state.campaigns.map(c => c && c.id));
+        (unified.campaigns || []).forEach(c => {
+          if (!c || !c.id || have.has(c.id)) return;
+          state.campaigns.push(ensureCampaignShape({ ...c }));
+          have.add(c.id);
+        });
+        if (!state.activeCampaignId && state.campaigns.length) {
+          state.activeCampaignId = (unified.activeCampaignId &&
+            state.campaigns.some(c => c.id === unified.activeCampaignId))
+            ? unified.activeCampaignId
+            : state.campaigns[0].id;
+        }
+      }
     } catch (e) {
       console.warn('Failed to load state', e);
     }
@@ -2168,9 +2190,12 @@ function requestMapVideoFromPeers() {
 
 
   function setView(viewName) {
-    // Combat Tracker app: only combat + tools are valid top-level views
+    // Combat Tracker app: combat + tools + map are always valid; ported
+    // Toolkt views join the allowlist as they are restored (campaigns cluster
+    // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      if (viewName !== 'combat' && viewName !== 'tools' && viewName !== 'map') {
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions'];
+      if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
     }
@@ -2205,13 +2230,7 @@ function requestMapVideoFromPeers() {
         renderBattleMap();
       } catch (e) {}
     } else if (viewName === 'tools') { try { renderCompendiumTools(); } catch (e) {} renderTools(); }
-    else if (viewName === 'campaigns') {
-      if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-        renderCombat();
-      } else {
-        renderCampaigns();
-      }
-    }
+    else if (viewName === 'campaigns') renderCampaigns();
     else if (viewName === 'overview') renderOverview();
     else if (viewName === 'sessions') renderSessions();
     else if (viewName === 'party') renderParty();
@@ -2429,10 +2448,94 @@ function requestMapVideoFromPeers() {
     }
   }
 
-  function renderCampaigns() { /* stripped: Combat Tracker */ }
+  function deleteCampaign(id) {
+    state.campaigns = state.campaigns.filter(c => c.id !== id);
+    if (state.activeCampaignId === id) {
+      state.activeCampaignId = state.campaigns[0]?.id || null;
+    }
+    save();
+    updateNavEnabled();
+  }
+
+  function setActiveCampaign(id) {
+    state.activeCampaignId = id;
+    save();
+    updateNavEnabled();
+    setView('overview');
+  }
+
+  function renderCampaigns() {
+    const grid = $('#campaigns-grid');
+    const empty = $('#empty-campaigns');
+    grid.innerHTML = '';
+
+    if (state.campaigns.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    state.campaigns.forEach(c => {
+      const card = document.createElement('div');
+      card.className = 'campaign-card' + (c.id === state.activeCampaignId ? ' active-card' : '');
+      card.innerHTML = `
+        <div class="actions">
+          <button class="edit" title="Edit">✎</button>
+          <button class="delete" title="Delete">✕</button>
+        </div>
+        <h3>${escapeHtml(c.name)}</h3>
+        <div class="meta">${escapeHtml(c.currentWorld)} · Tier ${escapeHtml(c.tier)} · ${c.sessions.length} session${c.sessions.length !== 1 ? 's' : ''}</div>
+        <div class="desc">${escapeHtml(c.description) || '<em>No description</em>'}</div>
+      `;
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.actions')) return;
+        setActiveCampaign(c.id);
+      });
+      card.querySelector('.edit').addEventListener('click', (e) => {
+        e.stopPropagation();
+        promptNewCampaign(c);
+      });
+      card.querySelector('.delete').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const ok = await openModal({
+          title: 'Delete Campaign?',
+          bodyHtml: `<p>Delete <strong>${escapeHtml(c.name)}</strong>? This cannot be undone.</p>`,
+          confirmText: 'Delete',
+          onConfirm: () => {
+            deleteCampaign(c.id);
+            return true;
+          },
+        });
+        if (ok) {
+          toast('Campaign deleted');
+          renderCampaigns();
+        }
+      });
+      grid.appendChild(card);
+    });
+  }
 
   // ─── Overview ────────────────────────────────────────────────────────────
-  function renderOverview() { /* stripped */ }
+  function renderOverview() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+
+    $('#overview-title').textContent = c.name;
+    $('#current-world').value = c.currentWorld || 'Luminaris';
+    $('#campaign-tier').value = c.tier || '1-4';
+    $('#campaign-status').value = c.status || '';
+    $('#campaign-goals').value = c.goals || '';
+
+    ensureCampaignShape(c);
+    const stats = $('#quick-stats');
+    stats.innerHTML = `
+      <span class="stat-pill"><strong>${c.sessions.length}</strong> sessions</span>
+      <span class="stat-pill"><strong>${c.party.length}</strong> characters</span>
+      <span class="stat-pill"><strong>${c.villains.length}</strong> villains</span>
+      <span class="stat-pill"><strong>${c.factions.length}</strong> factions</span>
+      <span class="stat-pill"><strong>${c.forces.length}</strong> active forces</span>
+    `;
+  }
 
   function bindOverviewListeners() {
     $('#current-world')?.addEventListener('change', () => {
@@ -2529,7 +2632,55 @@ function requestMapVideoFromPeers() {
     }
   }
 
-  function renderSessions() { /* stripped */ }
+  function renderSessions() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+
+    const list = $('#sessions-list');
+    const empty = $('#empty-sessions');
+    list.innerHTML = '';
+
+    if (c.sessions.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    c.sessions.forEach(s => {
+      const card = document.createElement('div');
+      card.className = 'session-card';
+      card.innerHTML = `
+        <div class="session-top">
+          <h3>${escapeHtml(s.title)}</h3>
+          <span class="date">${escapeHtml(s.date || '')}${s.worlds ? ' · ' + escapeHtml(s.worlds) : ''}</span>
+        </div>
+        <div class="summary">${escapeHtml(s.summary) || '<em>No summary</em>'}</div>
+        <div class="actions">
+          <button class="btn secondary edit-session">Edit</button>
+          <button class="btn danger delete-session">Delete</button>
+        </div>
+      `;
+      card.querySelector('.edit-session').addEventListener('click', () => promptSession(s));
+      card.querySelector('.delete-session').addEventListener('click', async () => {
+        const ok = await openModal({
+          title: 'Delete Session?',
+          bodyHtml: `<p>Remove <strong>${escapeHtml(s.title)}</strong>?</p>`,
+          confirmText: 'Delete',
+          onConfirm: () => {
+            c.sessions = c.sessions.filter(x => x.id !== s.id);
+            c.updatedAt = new Date().toISOString();
+            save();
+            return true;
+          },
+        });
+        if (ok) {
+          toast('Session deleted');
+          renderSessions();
+        }
+      });
+      list.appendChild(card);
+    });
+  }
 
   // ─── Party ───────────────────────────────────────────────────────────────
   function abilityMod(score) {
