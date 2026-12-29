@@ -105,6 +105,13 @@ Goal: one canonical data layer, no drift, before any UI work.
    from Toolkt, `setView` allowlist widened, `#view-bestiary` removed
    from the combat-tracker hide rule and added to the player-shell kill
    list. Player mode keeps it hidden.)**
+   **(Umbrarian + DSC classes reference — done in commit `0b5b203`:
+   `renderUmbrarians()` / `renderDscClasses()` and the `getPhbRaces()` /
+   `getMoonPaths()` getters they call, nav items, and section markup
+   restored verbatim from Toolkt, `setView` allowlist widened,
+   `#view-umbrarians` / `#view-dsc-classes` removed from the
+   combat-tracker hide rule and added to the player-shell kill list.
+   Player mode keeps them hidden.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
