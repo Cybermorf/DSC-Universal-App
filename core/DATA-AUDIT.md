@@ -1,6 +1,6 @@
 # DSC Canonical Data Layer — Audit & Verification
 
-Generated 2026-12-28 by `core/tools/audit-data.mjs` (re-run any time to re-verify).
+Generated 2026-12-29 by `core/tools/audit-data.mjs` (re-run any time to re-verify).
 
 ## 1. Source audit (2026-12-28, three-repo hash comparison)
 
@@ -50,7 +50,7 @@ Generated 2026-12-28 by `core/tools/audit-data.mjs` (re-run any time to re-verif
 | `js/bestiary-data.js` | 220 KB | `d49af321` | d49af321 | OK |
 | `js/phb-data.js` | 91 KB | `21946e8b` | 21946e8b | OK |
 | `js/equipment-data.js` | 52 KB | `9176f9b2` | 9176f9b2 | OK |
-| `js/spells-data.js` | 444 KB | `fe532861` | fe532861 | OK |
+| `js/spells-data.js` | 433 KB | `f5c0d5fa` | f5c0d5fa | OK |
 | `js/class-tables-data.js` | 10 KB | `49b6a40d` | 49b6a40d | OK |
 | `js/custom-content-data.js` | 2901 KB | `a7b29a36` | a7b29a36 | OK |
 | `js/feats-data.js` | 20 KB | `1ad9251f` | 1ad9251f | OK |
@@ -59,14 +59,14 @@ Generated 2026-12-28 by `core/tools/audit-data.mjs` (re-run any time to re-verif
 | `js/extensions.js` | 48 KB | `90b37e04` | 90b37e04 | OK |
 | `js/vtt-data.js` | 19 KB | `c31dc449` | c31dc449 | OK |
 | `js/economy-fix.js` | 2 KB | `285a299d` | 285a299d | OK |
-| `data/srd-5.2.1-pack.json` | 511 KB | `eb7abbc3` | eb7abbc3 | OK |
+| `data/srd-5.2.1-pack.json` | 500 KB | `c7e865a9` | c7e865a9 | OK |
 
 ## 4. Verification checks
 
 - **PASS** — js/bestiary-data.js: md5 d49af321 == expected d49af321 (220 KB)
 - **PASS** — js/phb-data.js: md5 21946e8b == expected 21946e8b (91 KB)
 - **PASS** — js/equipment-data.js: md5 9176f9b2 == expected 9176f9b2 (52 KB)
-- **PASS** — js/spells-data.js: md5 fe532861 == expected fe532861 (444 KB)
+- **PASS** — js/spells-data.js: md5 f5c0d5fa == expected f5c0d5fa (433 KB)
 - **PASS** — js/class-tables-data.js: md5 49b6a40d == expected 49b6a40d (10 KB)
 - **PASS** — js/custom-content-data.js: md5 a7b29a36 == expected a7b29a36 (2901 KB)
 - **PASS** — js/feats-data.js: md5 1ad9251f == expected 1ad9251f (20 KB)
@@ -75,7 +75,7 @@ Generated 2026-12-28 by `core/tools/audit-data.mjs` (re-run any time to re-verif
 - **PASS** — js/extensions.js: md5 90b37e04 == expected 90b37e04 (48 KB)
 - **PASS** — js/vtt-data.js: md5 c31dc449 == expected c31dc449 (19 KB)
 - **PASS** — js/economy-fix.js: md5 285a299d == expected 285a299d (2 KB)
-- **PASS** — data/srd-5.2.1-pack.json: md5 eb7abbc3 == expected eb7abbc3 (511 KB)
+- **PASS** — data/srd-5.2.1-pack.json: md5 c7e865a9 == expected c7e865a9 (500 KB)
 - **PASS** — js/bestiary-data.js: loaded in sandbox, globals: BESTIARY_DATA
 - **PASS** — js/phb-data.js: loaded in sandbox, globals: PHB_SKILLS, PHB_PROF_BY_LEVEL, PHB_CLASSES, PHB_RACES, CLASS_ABILITIES, MOON_PATHS, CLASS_ATTACKS, UMBRARIANS
 - **PASS** — js/equipment-data.js: loaded in sandbox, globals: EQUIPMENT, SPELL_SLOTS_FULL, SPELL_SLOTS_HALF, SPELL_SLOTS_WARLOCK, FULL_CASTERS, HALF_CASTERS, PACT_CASTERS
@@ -118,14 +118,14 @@ Generated 2026-12-28 by `core/tools/audit-data.mjs` (re-run any time to re-verif
 - **PASS** — spells: canonical "Acid Splash" name present
 - **PASS** — spells: corrupted "SplASh" casing absent
 - **PASS** — spells: import-corruption marker ("Aid Level 2" concat) absent
-- **WARN** — spells data-quality: 15 embedded spell-header concatenation(s) — a following spell's header+text was appended into a summary/description (appended entries include: Shining Smite, Divine Smite, Ensnaring Strike, Hellish Rebuke, Jump …)
-- **WARN** — spells data-quality: 587 hyphen-split word artifact(s) ("word - fragment" line-wrap damage, e.g. "immedi - ately")
+- **PASS** — spells data-quality: 0 embedded spell-header concatenation(s) — a following spell's header+text was appended into a summary/description (appended entries include: )
+- **PASS** — spells data-quality: 0 hyphen-split word artifact(s) ("word - fragment" line-wrap damage, e.g. "immedi - ately")
 - **PASS** — spells: 0 spell name(s) with double spaces
 - **PASS** — custom-content: CT placeholder coverage (CUSTOM_SUBCLASSES, CUSTOM_FEATS, CUSTOM_ITEMS) OK
 - **PASS** — custom-content: 7 globals defined (CUSTOM_SUBCLASSES, CUSTOM_CLASSES, CUSTOM_FEATS, CUSTOM_RACES, CUSTOM_BACKGROUNDS, CUSTOM_SPELLS, CUSTOM_ITEMS)
 - **PASS** — srd-5.2.1-pack.json: parses; top-level keys: format, edition, source, attribution, spells, equipment
 
-**Result: all checks passed, 12 warning(s).**
+**Result: all checks passed, 10 warning(s).**
 
 ## Data quality findings (upstream SRD 5.2.1)
 
@@ -143,13 +143,15 @@ text itself:
 2. **Hyphen-split words.** Line-wrap damage splits words with " - " inserted
    ("immedi - ately", "un - til", "tar - get"). Mechanical fix: join ` - ` → "".
 
-Both affect display text only: `id`, `name`, `level`, `school`, `classes` and
-the mechanics fields are intact, so app logic is unaffected. The same corruption
-is present in `data/srd-5.2.1-pack.json` (it mirrors the spell set). A reviewed,
-scripted repair pass over **both** artifacts (deterministic truncation + hyphen
-join, then re-audit) is recommended as a follow-up; it is deliberately not
-bundled into canonicalisation because it involves judgement about the exact
-"correct" SRD wording and touches ~600 strings.
+Both affect display text only: the `id`, `level`, `school`, `classes` and
+mechanics fields were never touched, so app logic is unaffected. The same
+corruption is present in `data/srd-5.2.1-pack.json` (it mirrors the spell set).
+A reviewed, scripted repair — `core/tools/repair-spell-data.mjs` (idempotent,
+dry-run capable) — has been **applied** to **both** artifacts: every field is
+truncated at the foreign header signature, line-wrap hyphens are rejoined
+(intentional compounds such as `long-dead` are preserved), and the one corrupted
+name (`"Acid  SplASh"`) is corrected. This audit re-verifies the result:
+**0 embedded headers, 0 hyphen-split artifacts, 338/338 spells in both files.**
 
 ## 5. Notes & deferred items
 

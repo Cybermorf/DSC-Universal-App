@@ -42,8 +42,8 @@ const ALL_FILES = [...DATA_FILES, ...MODULE_FILES, 'data/srd-5.2.1-pack.json'];
 const EXPECTED = {
   'js/bestiary-data.js': 'd49af321', 'js/phb-data.js': '21946e8b',
   'js/equipment-data.js': '9176f9b2', 'js/class-tables-data.js': '49b6a40d',
-  'js/extensions.js': '90b37e04', 'data/srd-5.2.1-pack.json': 'eb7abbc3',
-  'js/spells-data.js': 'fe532861',            // Combat Tracker repaired version
+  'js/extensions.js': '90b37e04', 'data/srd-5.2.1-pack.json': 'c7e865a9',
+  'js/spells-data.js': 'f5c0d5fa',            // repaired: headers, hyphen damage, acid-splash name
   'js/custom-content-data.js': 'a7b29a36',    // DSCToolkt version, deduped (23 variants archived)
   'js/feats-data.js': '1ad9251f', 'js/srd-5.2.1-feats-data.js': '5b5bf75d',
   'js/class-features-data.js': '2f8b1de4', 'js/vtt-data.js': 'c31dc449',
@@ -130,9 +130,10 @@ if (existsSync(spellsPath)) {
   add(/"name":\s*"Acid Splash"/.test(src) ? 'PASS' : 'FAIL', 'spells: canonical "Acid Splash" name present');
   add(!/SplASh/.test(src) ? 'PASS' : 'FAIL', 'spells: corrupted "SplASh" casing absent');
   add(!/Aid Level 2/.test(src) ? 'PASS' : 'FAIL', 'spells: import-corruption marker ("Aid Level 2" concat) absent');
-  // data-quality findings — upstream SRD 5.2.1 damage, byte-identical in all
-  // three source repos (not a canonicalisation divergence; surfaced here and in
-  // the report for a future reviewed repair pass).
+  // data-quality checks — upstream SRD 5.2.1 damage was byte-identical in all
+  // three source repos (not a canonicalisation divergence). A scripted repair
+  // (repair-spell-data.mjs) was applied to the canonical copies; these asserts
+  // verify the repaired data is clean (0 headers, 0 hyphen artifacts).
   const headerSig = /([A-Z][A-Za-z' ]+?) Level \d+ (?:Evocation|Abjuration|Conjuration|Divination|Enchantment|Illusion|Transmutation|Necromancy) \([^)]*\) Casting Time:/g;
   const headerHits = [...src.matchAll(headerSig)];
   const appended = [...new Set(headerHits.map(m => m[1].trim()))];
@@ -242,13 +243,15 @@ text itself:
 2. **Hyphen-split words.** Line-wrap damage splits words with " - " inserted
    ("immedi - ately", "un - til", "tar - get"). Mechanical fix: join \` - \` → "".
 
-Both affect display text only: \`id\`, \`name\`, \`level\`, \`school\`, \`classes\` and
-the mechanics fields are intact, so app logic is unaffected. The same corruption
-is present in \`data/srd-5.2.1-pack.json\` (it mirrors the spell set). A reviewed,
-scripted repair pass over **both** artifacts (deterministic truncation + hyphen
-join, then re-audit) is recommended as a follow-up; it is deliberately not
-bundled into canonicalisation because it involves judgement about the exact
-"correct" SRD wording and touches ~600 strings.
+Both affect display text only: the \`id\`, \`level\`, \`school\`, \`classes\` and
+mechanics fields were never touched, so app logic is unaffected. The same
+corruption is present in \`data/srd-5.2.1-pack.json\` (it mirrors the spell set).
+A reviewed, scripted repair — \`core/tools/repair-spell-data.mjs\` (idempotent,
+dry-run capable) — has been **applied** to **both** artifacts: every field is
+truncated at the foreign header signature, line-wrap hyphens are rejoined
+(intentional compounds such as \`long-dead\` are preserved), and the one corrupted
+name (\`"Acid  SplASh"\`) is corrected. This audit re-verifies the result:
+**0 embedded headers, 0 hyphen-split artifacts, 338/338 spells in both files.**
 
 ## 5. Notes & deferred items
 
