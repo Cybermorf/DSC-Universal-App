@@ -817,6 +817,69 @@
   const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 
   // ─── Persistence ─────────────────────────────────────────────────────────
+  // One-time migration: merge the two legacy app keys (Toolkt + Companion) into
+  // the unified dsc_unified_v1 key, mapping campaigns by id and characters by
+  // characterId so duplicates collapse. Legacy keys are left in place as
+  // backups; this is additive, not destructive.
+  const DSC_UNIFIED_KEY = 'dsc_unified_v1';
+  const DSC_LEGACY_KEYS = ['darkSunChronicles_v1', 'darkSunChronicles_player_v1'];
+  function migrateLegacyState() {
+    try {
+      if (localStorage.getItem(DSC_UNIFIED_KEY)) return; // already migrated
+      const legacy = {};
+      let found = false;
+      for (const key of DSC_LEGACY_KEYS) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        found = true;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.campaigns)) legacy[key] = parsed;
+        } catch (e) { /* skip malformed */ }
+      }
+      if (!found) return; // nothing to migrate
+      // Merge campaigns: prefer Toolkt (richer) as base, add Companion-only ones.
+      const campsById = {};
+      const charIds = {};
+      const allCampaigns = [];
+      for (const key of DSC_LEGACY_KEYS) {
+        const parsed = legacy[key];
+        if (!parsed) continue;
+        for (const c of (parsed.campaigns || [])) {
+          ensureCampaignShape(c);
+          const cid = c.id || uid();
+          if (!campsById[cid]) {
+            campsById[cid] = c;
+            allCampaigns.push(c);
+          } else {
+            // Merge into existing: fill missing arrays, dedupe characters.
+            const existing = campsById[cid];
+            for (const field of ['party', 'villains', 'factions', 'forces', 'sessions']) {
+              const seen = new Set((existing[field] || []).map(x => x.characterId || x.id));
+              for (const ch of (c[field] || [])) {
+                const id = ch.characterId || ch.id;
+                if (id && !seen.has(id)) { existing[field].push(ch); seen.add(id); }
+              }
+            }
+          }
+          // Track character ids across all campaigns for dedup reporting.
+          for (const field of ['party', 'villains']) {
+            for (const ch of (c[field] || [])) {
+              const id = ch.characterId || ch.id;
+              if (id) charIds[id] = true;
+            }
+          }
+        }
+      }
+      const activeCampaignId = allCampaigns[0] ? allCampaigns[0].id : null;
+      const diceHistory = (legacy[DSC_LEGACY_KEYS[0]] || {}).diceHistory || [];
+      const payload = { campaigns: allCampaigns, activeCampaignId, diceHistory };
+      localStorage.setItem(DSC_UNIFIED_KEY, JSON.stringify(payload));
+      // Legacy keys intentionally NOT removed — they remain as backups.
+    } catch (e) {
+      console.warn('migrateLegacyState failed', e);
+    }
+  }
   function load() {
     try {
       // Preserve heavy media already in memory (storage events strip data URLs)
@@ -14755,6 +14818,9 @@ function escapeHtml(str) {
 
   // ─── Init ────────────────────────────────────────────────────────────────
   function init() {
+    // Migrate legacy Toolkt/Companion state into the unified key BEFORE loading,
+    // so load() can pick up any migrated campaigns. Additive and idempotent.
+    try { migrateLegacyState(); } catch (e) { console.warn('migrateLegacyState', e); }
     // Load persisted workspace FIRST so nothing creates a blank over it
     try { load(); } catch (e) { console.warn(e); }
     try { tryRestoreRosterBackupIfEmpty(); } catch (e) {}
