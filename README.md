@@ -100,6 +100,11 @@ Goal: one canonical data layer, no drift, before any UI work.
    allowlist widened, leftover combat-tracker hide-rule selectors removed
    for the restored ids, and `load()` now bridges campaigns collected
    under `dsc_unified_v1`. Player mode keeps them hidden.)**
+   **(Bestiary management — done in commit `4ec2e72`: `renderBestiary()`
+   and its helpers, the filter bar, and the nav item restored verbatim
+   from Toolkt, `setView` allowlist widened, `#view-bestiary` removed
+   from the combat-tracker hide rule and added to the player-shell kill
+   list. Player mode keeps it hidden.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
