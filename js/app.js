@@ -16576,7 +16576,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
               <button type="button" class="btn secondary combat-qhp-btn" id="cd-temp" title="Temp HP">Temp HP</button>
             </div>
             <div class="muted small" style="margin-top:0.25rem">Temp HP: <strong id="cd-temphp-val">${cb.tempHp || 0}</strong>
-              ${cb.concentrating ? ' · <span style="color:#3dbe8a">Concentrating</span>' : ''}</div>
+              ${cb.concentrating ? ' · <span style="color:var(--accent)">Concentrating</span>' : ''}</div>
           </div>
           ${typeof combatAttacksBudgetHtml === 'function' ? combatAttacksBudgetHtml(cb, (typeof partyChar !== 'undefined' && partyChar) ? partyChar : (typeof _ch !== 'undefined' ? _ch : null)) : ''}
           ${typeof combatResourcesHtml === 'function' ? combatResourcesHtml(cb) : ''}
@@ -21835,7 +21835,7 @@ function escapeHtml(str) {
     el.innerHTML = list.map(function(cb) {
       var init = cb.init != null ? cb.init : (cb.initiative != null ? cb.initiative : '—');
       var side = String(cb.side || '').toLowerCase();
-      var col = (side === 'enemy' || side === 'villain') ? '#c45' : (side === 'ally' ? '#6a8' : '#3dbe8a');
+      var col = (side === 'enemy' || side === 'villain') ? '#c45' : (side === 'ally' ? '#6a8' : 'var(--accent)');
       var on = String(cb.id) === String(curId);
       var name = (cb.name || '?');
       if (name.length > 12) name = name.slice(0, 11) + '…';
