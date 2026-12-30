@@ -133,6 +133,13 @@ Goal: one canonical data layer, no drift, before any UI work.
     added, the three ids removed from the combat-tracker hide
     rule and added to the player-shell kill list. Player mode
     keeps them hidden.)**
+    **(Compendium search + CritterDB mapper — done in commit
+    `7875901`: `buildFeatureCompendiumEntries()` /
+    `renderFeatureCompendium()` and `mapCritterDbCreature()`
+    restored verbatim from Toolkt, plus the missing
+    `stripHtmlTags` helper. Both call sites (Tools init render,
+    CritterDB import paths) already existed, so this was a pure
+    stub replacement — no nav/allowlist wiring needed.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
