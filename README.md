@@ -181,7 +181,11 @@ Goal: one canonical data layer, no drift, before any UI work.
    close, silently disabling extensions.js pack imports until the manual
    import UI ran first.)**
 7. Extend the regression suite to cover sheet mutation, role gating, and the
-   storage migration.
+   storage migration. **(Done in commit `1b23d20`: three new checks in the
+   one-button harness — HP/temp-HP mutation clamps, the DM/Player role toggle
+   with sheet-lock and validator behaviour, and the legacy-state migration
+   (merge, dedupe, idempotence). All checks run in the mute sandbox and
+   snapshot/restore role and storage state; verified 22/22 in a browser.)**
 
 ### Phase 2 — Aurora-inspired UI overhaul
 
