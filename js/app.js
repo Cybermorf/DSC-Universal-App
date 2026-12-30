@@ -5203,7 +5203,171 @@ function beginCombatantTurn(cb, ch) {
 
 
 
-  function renderFeatureCompendium() { /* stripped */ return null; }
+  // ─── Ported verbatim from DSCToolkt: feature compendium ──────────────────
+  function buildFeatureCompendiumEntries() {
+    const entries = [];
+    try {
+      const abilities = (typeof window !== 'undefined' && window.CLASS_ABILITIES) ? window.CLASS_ABILITIES : {};
+      Object.keys(abilities).forEach(cls => {
+        (abilities[cls] || []).forEach(a => {
+          let text = a.text || '';
+          try {
+            if (typeof resolveFeaturePlaceholders === 'function') {
+              text = resolveFeaturePlaceholders(text, {});
+            }
+          } catch (e) {}
+          entries.push({
+            type: 'Class Feature',
+            source: cls,
+            name: a.name || 'Feature',
+            level: a.lvl != null ? a.lvl : null,
+            text
+          });
+        });
+      });
+    } catch (e) { console.warn('compendium class features', e); }
+
+    try {
+      (typeof getPhbClasses === 'function' ? getPhbClasses() : []).forEach(cls => {
+        (cls.progression || []).forEach(row => {
+          const lvl = Array.isArray(row) ? row[0] : row.lvl;
+          const feat = Array.isArray(row) ? row[1] : (row.name || row.feature || '');
+          entries.push({
+            type: 'Progression',
+            source: cls.name,
+            name: String(feat),
+            level: lvl,
+            text: `${cls.name} level ${lvl}: ${feat}`
+          });
+        });
+      });
+    } catch (e) { console.warn('compendium progression', e); }
+
+    try {
+      (typeof getMoonPaths === 'function' ? getMoonPaths() : []).forEach(p => {
+        (p.features || []).forEach(f => {
+          entries.push({
+            type: 'Moon Path',
+            source: (p.name || '') + (p.world ? ' (' + p.world + ')' : ''),
+            name: f.name || 'Feature',
+            level: f.lvl != null ? f.lvl : null,
+            text: f.text || ''
+          });
+        });
+      });
+    } catch (e) { console.warn('compendium moon paths', e); }
+
+    try {
+      (typeof getPhbRaces === 'function' ? getPhbRaces() : []).forEach(r => {
+        (r.traits || []).forEach(tr => {
+          entries.push({
+            type: 'Racial Trait',
+            source: r.name,
+            name: tr.name || 'Trait',
+            level: null,
+            text: tr.text || ''
+          });
+        });
+      });
+    } catch (e) { console.warn('compendium races', e); }
+
+    try {
+      if (typeof getFeatLibrary === 'function') {
+        getFeatLibrary().forEach(f => {
+          entries.push({
+            type: 'Feat',
+            source: f.source || 'SRD',
+            name: f.name,
+            level: null,
+            text: (f.prerequisite ? 'Prerequisite: ' + f.prerequisite + '. ' : '') + (f.text || '')
+          });
+        });
+      }
+    } catch (e) { console.warn('compendium feats', e); }
+
+    // Imported / custom subclasses (AGP etc.)
+    try {
+      const customSubs = (typeof window !== 'undefined' && Array.isArray(window.CUSTOM_SUBCLASSES)) ? window.CUSTOM_SUBCLASSES : [];
+      customSubs.forEach(s => {
+        (s.features || []).forEach(f => {
+          entries.push({
+            type: 'Class Feature',
+            source: (s.parentClass || 'Subclass') + ' · ' + (s.name || ''),
+            name: f.name || 'Feature',
+            level: f.lvl != null ? f.lvl : null,
+            text: f.text || ''
+          });
+        });
+      });
+    } catch (e) { console.warn('compendium custom subclasses', e); }
+
+    return entries;
+  }
+
+  function renderFeatureCompendium(root) {
+    if (!root) return;
+    root.innerHTML = `
+      <div class="compendium-panel">
+        <h3>Feature, Ability &amp; Feat Compendium</h3>
+        <p class="muted small">Search class features, progression, Moon Paths, racial traits, and feats.</p>
+        <div class="form-row">
+          <div class="field" style="flex:2"><label>Search</label>
+            <input type="search" id="feat-comp-q" placeholder="e.g. Lunar Charges, Extra Attack, Alert…" />
+          </div>
+          <div class="field"><label>Type</label>
+            <select id="feat-comp-type">
+              <option value="all">All</option>
+              <option value="Class Feature">Class Features</option>
+              <option value="Progression">Progression</option>
+              <option value="Moon Path">Moon Paths</option>
+              <option value="Racial Trait">Racial Traits</option>
+              <option value="Feat">Feats</option>
+            </select>
+          </div>
+        </div>
+        <div id="feat-comp-results" class="feature-compendium-results muted small">Type to search…</div>
+      </div>`;
+    let all = [];
+    try { all = buildFeatureCompendiumEntries() || []; } catch (e) {
+      console.warn(e);
+      all = [];
+    }
+    function run() {
+      const q = (document.getElementById('feat-comp-q')?.value || '').trim().toLowerCase();
+      const ty = document.getElementById('feat-comp-type')?.value || 'all';
+      let list = all;
+      if (ty && ty !== 'all') list = list.filter(e => e.type === ty);
+      if (q) {
+        list = list.filter(e =>
+          (e.name || '').toLowerCase().includes(q) ||
+          (e.source || '').toLowerCase().includes(q) ||
+          (e.text || '').toLowerCase().includes(q)
+        );
+      }
+      const total = list.length;
+      list = list.slice(0, 100);
+      const box = document.getElementById('feat-comp-results');
+      if (!box) return;
+      if (!all.length) {
+        box.innerHTML = '<p class="muted">No features loaded. Ensure PHB / class data scripts are present, then hard-refresh.</p>';
+        return;
+      }
+      if (!list.length) {
+        box.innerHTML = '<p class="muted">No matches' + (q ? ' for "' + escapeHtml(q) + '"' : '') + '.</p>';
+        return;
+      }
+      box.innerHTML = '<p class="muted small" style="margin-bottom:0.35rem">Showing ' + list.length + (total > list.length ? ' of ' + total : '') + ' · ' + all.length + ' entries indexed</p>' +
+        list.map(e => `
+        <div class="feature-comp-item">
+          <strong>${escapeHtml(e.name)}</strong>
+          <span class="muted small"> · ${escapeHtml(e.type)} · ${escapeHtml(e.source)}${e.level != null ? ' · L' + e.level : ''}</span>
+          <div class="detail-text" style="margin-top:0.2rem">${formatRichText(e.text || '')}</div>
+        </div>`).join('');
+    }
+    document.getElementById('feat-comp-q')?.addEventListener('input', run);
+    document.getElementById('feat-comp-type')?.addEventListener('change', run);
+    run();
+  }
 
 
   function normalizeCharacter(ch) {
@@ -6151,7 +6315,114 @@ function beginCombatantTurn(cb, ch) {
     return Math.floor((n - 10) / 2);
   }
 
-  function mapCritterDbCreature() { /* stripped */ return null; }
+  // ─── Ported verbatim from DSCToolkt: HTML strip + CritterDB creature mapper ──
+  function stripHtmlTags(s) {
+    return String(s || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/?i>/gi, '')
+      .replace(/<\/?b>/gi, '')
+      .replace(/<\/?em>/gi, '')
+      .replace(/<\/?strong>/gi, '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .trim();
+  }
+
+  function mapCritterDbCreature(c, sourceLabel) {
+    if (!c || !c.name) return null;
+    const st = c.stats || {};
+    const ab = st.abilityScores || {};
+    const flavor = c.flavor || {};
+    const con = ab.constitution != null ? ab.constitution : 10;
+    const hitDie = st.hitDieSize != null ? Number(st.hitDieSize) : 8;
+    const numHD = st.numHitDie != null ? Number(st.numHitDie) : 1;
+    // Average HP: numHD × ((die+1)/2) + numHD × Con mod
+    const avgHp = Math.max(1, Math.floor(numHD * ((hitDie + 1) / 2) + numHD * abilityModFromScore(con)));
+    const hp = st.hitPoints != null ? Number(st.hitPoints) : avgHp;
+
+    const fmtList = (arr, title) => {
+      if (!Array.isArray(arr) || !arr.length) return '';
+      return arr.map(x => {
+        if (typeof x === 'string') return `**${x}**`;
+        const name = x.name || x.title || '';
+        const desc = stripHtmlTags(x.description || x.desc || '');
+        return name ? `**${name}.** ${desc}` : desc;
+      }).filter(Boolean).join('\n');
+    };
+
+    const traits = fmtList(st.additionalAbilities || st.traits, 'Traits');
+    const actions = fmtList(st.actions, 'Actions');
+    const reactions = fmtList(st.reactions, 'Reactions');
+    const legendary = fmtList(st.legendaryActions, 'Legendary');
+    const legIntro = st.legendaryActionsDescription
+      ? stripHtmlTags(st.legendaryActionsDescription)
+      : (st.legendaryActionsPerRound
+          ? `The creature can take ${st.legendaryActionsPerRound} legendary actions, choosing from the options below.`
+          : '');
+
+    const resist = (st.damageResistances || []).join(', ');
+    const immune = (st.damageImmunities || []).join(', ');
+    const vuln = (st.damageVulnerabilities || []).join(', ');
+    const cimm = (st.conditionImmunities || []).join(', ');
+    const senses = Array.isArray(st.senses) ? st.senses.join(', ') : (st.senses || '');
+    const langs = Array.isArray(st.languages) ? st.languages.join(', ') : (st.languages || '');
+    const skills = Array.isArray(st.skills)
+      ? st.skills.map(s => (typeof s === 'string' ? s : `${s.name || ''} ${s.modifier != null ? s.modifier : ''}`).trim()).filter(Boolean).join(', ')
+      : '';
+    const saves = Array.isArray(st.savingThrows)
+      ? st.savingThrows.map(s => (typeof s === 'string' ? s : `${s.ability || s.name || ''} ${s.modifier != null ? s.modifier : ''}`).trim()).filter(Boolean).join(', ')
+      : '';
+
+    const descParts = [
+      st.alignment ? `Alignment: ${st.alignment}.` : '',
+      langs ? `Languages: ${langs}.` : '',
+      senses ? `Senses: ${senses}.` : '',
+      skills ? `Skills: ${skills}.` : '',
+      saves ? `Saving Throws: ${saves}.` : '',
+      resist ? `Damage Resistances: ${resist}.` : '',
+      immune ? `Damage Immunities: ${immune}.` : '',
+      vuln ? `Damage Vulnerabilities: ${vuln}.` : '',
+      cimm ? `Condition Immunities: ${cimm}.` : '',
+      flavor.description ? stripHtmlTags(flavor.description) : '',
+      traits ? `Traits:\n${traits}` : '',
+      actions ? `Actions:\n${actions}` : '',
+      reactions ? `Reactions:\n${reactions}` : '',
+      (legIntro || legendary) ? `Legendary Actions:\n${[legIntro, legendary].filter(Boolean).join('\n')}` : ''
+    ].filter(Boolean);
+
+    const runParts = [actions, reactions, legendary].filter(Boolean).join('\n\n');
+    const src = sourceLabel || 'CritterDB';
+    const key = c._id || c.id || c.name;
+
+    return {
+      n: c.name,
+      w: src,
+      o: 'Imported',
+      classif: [st.size, st.race].filter(Boolean).join(' ') || (st.race || ''),
+      cr: st.challengeRating != null ? Number(st.challengeRating) : 0,
+      ac: st.armorClass != null ? Number(st.armorClass) : 10,
+      hp,
+      speed: st.speed || '30 ft.',
+      str: ab.strength != null ? ab.strength : 10,
+      dex: ab.dexterity != null ? ab.dexterity : 10,
+      con: ab.constitution != null ? ab.constitution : 10,
+      int: ab.intelligence != null ? ab.intelligence : 10,
+      wis: ab.wisdom != null ? ab.wisdom : 10,
+      cha: ab.charisma != null ? ab.charisma : 10,
+      desc: descParts.join('\n\n'),
+      eco: flavor.environment || '',
+      people: flavor.faction || '',
+      run: runParts.slice(0, 2000),
+      seeds: '',
+      source: src,
+      _src: 'Imported',
+      _key: 'critterdb-' + String(key)
+    };
+  }
 
   function parseCritterDbBestiaryId(input) {
     const s = String(input || '').trim();
