@@ -2631,14 +2631,58 @@ function requestMapVideoFromPeers() {
     $('#campaign-goals').value = c.goals || '';
 
     ensureCampaignShape(c);
-    const stats = $('#quick-stats');
-    stats.innerHTML = `
-      <span class="stat-pill"><strong>${c.sessions.length}</strong> sessions</span>
-      <span class="stat-pill"><strong>${c.party.length}</strong> characters</span>
-      <span class="stat-pill"><strong>${c.villains.length}</strong> villains</span>
-      <span class="stat-pill"><strong>${c.factions.length}</strong> factions</span>
-      <span class="stat-pill"><strong>${c.forces.length}</strong> active forces</span>
-    `;
+    // Tile-based home dashboard (Phase 2 item 2): at-a-glance summary tiles
+    // that double as quick navigation into each view.
+    const dash = $('#dash-grid');
+    if (dash) {
+      const esc = (v) => (typeof escapeHtml === 'function' ? escapeHtml(v) : String(v));
+      const ico = (d) => '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + d + '</svg>';
+      const combat = c.combat || { combatants: [], round: 1, turnIndex: 0, selectedIndex: 0 };
+      const active = combat.combatants[combat.turnIndex];
+      const last = c.sessions[0];
+      const hpNow = c.party.reduce((s, p) => s + (Number(p.hp) || 0), 0);
+      const hpMax = c.party.reduce((s, p) => s + (Number(p.hpMax) || Number(p.hp) || 1), 0);
+      const hooks = (c.goals || c.status || '').trim();
+      const hookLine = hooks.length > 90 ? hooks.slice(0, 90).trim() + '…' : hooks;
+      dash.innerHTML = `
+        <button type="button" class="dash-tile" data-view="combat">
+          ${ico('<path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/><path d="M14.5 6.5L18 3h3v3l-3.5 3.5"/>')}
+          <span class="dash-tile-label">Encounter</span>
+          <span class="dash-tile-value">${combat.combatants.length ? 'Round ' + combat.round : 'None active'}</span>
+          <span class="dash-tile-sub">${combat.combatants.length ? (active ? esc(active.name || 'Unnamed') + ' up · ' + combat.combatants.length + ' in initiative' : combat.combatants.length + ' in initiative') : 'Add combatants in Combat'}</span>
+        </button>
+        <button type="button" class="dash-tile" data-view="party">
+          ${ico('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>')}
+          <span class="dash-tile-label">Party</span>
+          <span class="dash-tile-value">${c.party.length} character${c.party.length === 1 ? '' : 's'}</span>
+          <span class="dash-tile-sub">${c.party.length ? hpNow + ' / ' + hpMax + ' HP pooled · ' + c.villains.length + ' villains' : 'No roster yet'}</span>
+        </button>
+        <button type="button" class="dash-tile" data-view="sessions">
+          ${ico('<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>')}
+          <span class="dash-tile-label">Sessions</span>
+          <span class="dash-tile-value">${c.sessions.length} logged</span>
+          <span class="dash-tile-sub">${last ? esc(last.title || 'Untitled') + (last.date ? ' · ' + esc(last.date) : '') : 'Log your first session'}</span>
+        </button>
+        <button type="button" class="dash-tile" data-view="factions">
+          ${ico('<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>')}
+          <span class="dash-tile-label">Factions &amp; Forces</span>
+          <span class="dash-tile-value">${c.factions.length} faction${c.factions.length === 1 ? '' : 's'}</span>
+          <span class="dash-tile-sub">${c.forces.length} active force${c.forces.length === 1 ? '' : 's'}${c.factions.length ? ' · ' + esc(c.factions[0].name || 'unnamed') : ''}</span>
+        </button>
+        <button type="button" class="dash-tile" data-edit="1">
+          ${ico('<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>')}
+          <span class="dash-tile-label">World</span>
+          <span class="dash-tile-value">${esc(c.currentWorld || 'Luminaris')}</span>
+          <span class="dash-tile-sub">Tier ${esc(c.tier || '1-4')} · click to edit</span>
+        </button>
+        <button type="button" class="dash-tile" data-view="notes">
+          ${ico('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>')}
+          <span class="dash-tile-label">Open Hooks</span>
+          <span class="dash-tile-value">${hookLine ? 'Threads open' : 'Nothing logged'}</span>
+          <span class="dash-tile-sub">${hookLine ? esc(hookLine) : 'Capture goals &amp; status in Overview'}</span>
+        </button>
+      `;
+    }
   }
 
   function bindOverviewListeners() {
@@ -2681,6 +2725,16 @@ function requestMapVideoFromPeers() {
     $('#edit-campaign-btn')?.addEventListener('click', () => {
       const c = getActive();
       if (c) promptNewCampaign(c);
+    });
+    // Dashboard tiles double as navigation: data-view jumps to the view,
+    // data-edit opens the campaign editor. Listener lives on the container
+    // so it survives renderOverview()'s innerHTML swaps.
+    $('#dash-grid')?.addEventListener('click', (e) => {
+      const t = e.target.closest('.dash-tile');
+      if (!t) return;
+      const c = getActive();
+      if (t.dataset.edit) { if (c) promptNewCampaign(c); return; }
+      if (t.dataset.view) setView(t.dataset.view);
     });
   }
 
