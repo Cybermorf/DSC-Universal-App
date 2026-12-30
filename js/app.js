@@ -1573,6 +1573,102 @@
         clsOk1 && clsOk2 && clsOk3,
         'rows ' + clsOk1 + '/empty-refuse ' + clsOk2 + '/level0-clamp ' + clsOk3 + ' (want true/false/true)');
 
+      // 20) Sheet/combatant HP mutation (2026-12-30): plain damage,
+      // temp-HP absorption, heal clamp at hpMax, revival from 0 HP with
+      // death-save reset, and negative amounts as no-ops. Sandboxes keep
+      // hp above 0 so no death-path logging or prompts can fire.
+      var mutCb = mkSandbox('Mut Dmg', 'party', { hp: 30, hpMax: 30, reactionUsed: true });
+      var mutD = applyDamageToCombatant(mutCb, 10);
+      var mutOk1 = mutD.applied === 10 && mutCb.hp === 20;
+      var mutTemp = mkSandbox('Mut Temp', 'party', { hp: 20, hpMax: 20, reactionUsed: true });
+      mutTemp.tempHp = 5;
+      var mutT = applyDamageToCombatant(mutTemp, 8);
+      var mutOk2 = mutT.applied === 8 && mutTemp.tempHp === 0 && mutTemp.hp === 17;
+      var mutHeal = mkSandbox('Mut Heal', 'party', { hp: 25, hpMax: 30, reactionUsed: true });
+      var mutOk3 = applyHealToCombatant(mutHeal, 10) === 30;
+      var mutRevive = mkSandbox('Mut Rev', 'party', { hp: 0, hpMax: 20, reactionUsed: true });
+      mutRevive.deathSaves = { successes: 2, failures: 1 };
+      var mutOk4 = applyHealToCombatant(mutRevive, 5) === 5 && mutRevive.deathSaves.failures === 0;
+      var mutNeg = mkSandbox('Mut Neg', 'party', { hp: 12, hpMax: 12, reactionUsed: true });
+      var mutOk5 = applyDamageToCombatant(mutNeg, -5).applied === 0 && mutNeg.hp === 12;
+      add('Sheet mutation: damage/temp-HP/heal clamps',
+        mutOk1 && mutOk2 && mutOk3 && mutOk4 && mutOk5,
+        'damage ' + mutOk1 + '/temp-absorb ' + mutOk2 + '/heal-clamp ' + mutOk3 + '/revive ' + mutOk4 + '/negative-noop ' + mutOk5 + ' (want all true)');
+
+      // 21) Role gating (2026-12-30): the app-level DM/Player toggle drives
+      // isPlayerRole()/isPlayerApp(), sheet locks only bite in player mode,
+      // and the lock validator reports missing fields. Role key and player
+      // marker classes are snapshotted and restored so the live mode is
+      // untouched; a ?role=player URL clamps the negative assertions.
+      var roleHadKey = localStorage.getItem(DSC_ROLE_KEY);
+      var bodyWasPlayer = document.body && document.body.classList.contains('vtt-player');
+      var htmlWasPlayer = document.documentElement && document.documentElement.classList.contains('vtt-player');
+      var urlPlayer = /role=player/i.test(String(location.search || ''));
+      if (document.body) document.body.classList.remove('vtt-player');
+      if (document.documentElement) document.documentElement.classList.remove('vtt-player');
+      setAppRole('player');
+      var roleOk1 = getAppRole() === 'player' && isPlayerRole() === true && isPlayerApp() === true;
+      var lockOpen = isPlayerSheetLocked({ name: 'Reg Open', playerSheetLocked: false });
+      var lockClosed = isPlayerSheetLocked({ name: 'Reg Locked', sheetLocked: true });
+      var roleOk2 = urlPlayer ? (lockClosed === true) : (lockOpen === false && lockClosed === true);
+      setAppRole('dm');
+      var roleOk3 = urlPlayer ? true : (getAppRole() === 'dm' && isPlayerRole() === false);
+      var fullForm = validateCharacterForLock({ name: 'Reg Char', race: 'Human', classes: [{ name: 'Fighter', level: 3 }], str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, null);
+      var emptyForm = validateCharacterForLock({}, null);
+      var roleOk4 = (fullForm.length === 0) && emptyForm.indexOf('Character Name') !== -1 &&
+        emptyForm.indexOf('Race / Origin') !== -1 && emptyForm.indexOf('Class') !== -1;
+      // restore role key and marker classes byte-for-byte
+      try {
+        if (roleHadKey === null) localStorage.removeItem(DSC_ROLE_KEY);
+        else localStorage.setItem(DSC_ROLE_KEY, roleHadKey);
+        if (bodyWasPlayer && document.body) document.body.classList.add('vtt-player');
+        if (htmlWasPlayer && document.documentElement) document.documentElement.classList.add('vtt-player');
+      } catch (e) {}
+      add('Role gating: toggle, sheet locks, lock validator',
+        roleOk1 && roleOk2 && roleOk3 && roleOk4,
+        'toggle ' + roleOk1 + '/locks ' + roleOk2 + '/dm-reset ' + roleOk3 + '/validator ' + roleOk4 + ' (want all true' + (urlPlayer ? ', URL role clamps some' : '') + ')');
+
+      // 22) Storage migration (2026-12-30): legacy Toolkt + Companion keys
+      // merge into dsc_unified_v1 by campaign id, characters dedupe by
+      // characterId, diceHistory comes from the Toolkt key, and a second
+      // run is a no-op. All three keys are snapshotted and restored
+      // byte-for-byte afterwards, so the user's real data is untouched.
+      var migKeys = [DSC_UNIFIED_KEY].concat(DSC_LEGACY_KEYS);
+      var migBackup = {};
+      migKeys.forEach(function (k) { migBackup[k] = localStorage.getItem(k); });
+      localStorage.removeItem(DSC_UNIFIED_KEY);
+      localStorage.setItem(DSC_LEGACY_KEYS[0], JSON.stringify({
+        campaigns: [{ id: 'reg-camp-1', party: [{ characterId: 'reg-ch-a', name: 'Reg A' }], villains: [], factions: [], forces: [], sessions: [] }],
+        diceHistory: ['reg-dice']
+      }));
+      localStorage.setItem(DSC_LEGACY_KEYS[1], JSON.stringify({
+        campaigns: [
+          { id: 'reg-camp-1', party: [{ characterId: 'reg-ch-b', name: 'Reg B' }] },
+          { id: 'reg-camp-2', party: [{ characterId: 'reg-ch-c', name: 'Reg C' }] }
+        ]
+      }));
+      migrateLegacyState();
+      var migParsed = null;
+      try { migParsed = JSON.parse(localStorage.getItem(DSC_UNIFIED_KEY) || 'null'); } catch (e) {}
+      var migCamp1 = migParsed ? (migParsed.campaigns || []).filter(function (c) { return c.id === 'reg-camp-1'; })[0] : null;
+      var migHasA = !!migCamp1 && (migCamp1.party || []).some(function (ch) { return ch.characterId === 'reg-ch-a'; });
+      var migHasB = !!migCamp1 && (migCamp1.party || []).some(function (ch) { return ch.characterId === 'reg-ch-b'; });
+      var migOk1 = !!migParsed && (migParsed.campaigns || []).length === 2 && migHasA && migHasB &&
+        migParsed.activeCampaignId === 'reg-camp-1' &&
+        JSON.stringify(migParsed.diceHistory) === JSON.stringify(['reg-dice']);
+      var migAfter = localStorage.getItem(DSC_UNIFIED_KEY);
+      migrateLegacyState();
+      var migOk2 = localStorage.getItem(DSC_UNIFIED_KEY) === migAfter;
+      migKeys.forEach(function (k) {
+        try {
+          if (migBackup[k] === null) localStorage.removeItem(k);
+          else localStorage.setItem(k, migBackup[k]);
+        } catch (e) {}
+      });
+      add('Storage migration: legacy merge, dedupe, idempotent',
+        migOk1 && migOk2,
+        'merge ' + migOk1 + '/idempotent ' + migOk2 + ' (want true/true; keys restored)');
+
       // Clean up the sessionStorage keys this run created
       try {
         var regKeys = [];
