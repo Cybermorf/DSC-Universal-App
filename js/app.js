@@ -6948,6 +6948,14 @@ function beginCombatantTurn(cb, ch) {
     return list;
   }
 
+  // ─── Ported verbatim from DSCPlayer-Companion: class levels summary ──────
+  function classLevelsSummary(ch) {
+    return normalizeClassLevels(ch)
+      .filter(c => c.name)
+      .map(c => `${c.name} ${c.level}${c.subclass ? ' (' + c.subclass + ')' : ''}`)
+      .join(' / ') || (ch.class ? `${ch.class} ${ch.level || 1}` : '—');
+  }
+
   function totalCharacterLevel(ch) {
     return normalizeClassLevels(ch).reduce((s, c) => s + (c.level || 0), 0) || clamp(parseInt(ch.level, 10) || 1, 1, 60);
   }
@@ -7243,6 +7251,11 @@ const FEATURE_SECTION = {
 
   function isPlayerApp() {
     if (typeof window !== 'undefined' && window.DSC_APP_MODE === 'player') return true;
+    // Unified app: the DM/Player role toggle (and ?role=player clients) mark
+    // the player surface, so sheet locks and player edit limits apply there.
+    try {
+      if (typeof isPlayerRole === 'function' && isPlayerRole()) return true;
+    } catch (e) {}
     try {
       return /player companion/i.test(document.title || '');
     } catch (e) { return false; }
@@ -8251,7 +8264,121 @@ const FEATURE_SECTION = {
       </div>`;
   }
 
+  // ─── Ported verbatim from DSCPlayer-Companion: skill unlock state ────────
+  function getSkillUnlockState(ch) {
+    const lockedSheet = typeof isPlayerSheetLocked === 'function' && isPlayerSheetLocked(ch || window.__editingCharacter || {});
+    if (!lockedSheet) return { unlocked: true, extraPicks: 0, newClasses: [], reason: 'editable' };
+    const baseline = window.__skillBaseline || { classNames: [], skills: [], totalChoose: 0 };
+    let currentNames = [];
+    try {
+      currentNames = (typeof readMulticlassFromForm === 'function')
+        ? readMulticlassFromForm().map(c => c.name).filter(Boolean)
+        : [];
+    } catch (e) {}
+    if (!currentNames.length && ch) {
+      currentNames = (typeof normalizeClassLevels === 'function' ? normalizeClassLevels(ch) : []).map(c => c.name);
+    }
+    const baseSet = new Set((baseline.classNames || []).map(n => String(n).toLowerCase()));
+    const newClasses = currentNames.filter(n => !baseSet.has(String(n).toLowerCase()));
+
+    // Entitled skill picks from all current classes
+    let totalChoose = 0;
+    currentNames.forEach(n => {
+      const cls = typeof findPhbClass === 'function' ? findPhbClass(n) : null;
+      totalChoose += (cls && cls.skillsChoose) ? cls.skillsChoose : (n ? 2 : 0);
+    });
+    if (!totalChoose) totalChoose = 2;
+
+    const selectedNow = [...document.querySelectorAll('.m-skill-cb:checked')].map(cb => cb.value);
+    const selectedCount = selectedNow.length || (baseline.skills || []).length;
+
+    let extra = 0;
+    newClasses.forEach(n => {
+      const cls = typeof findPhbClass === 'function' ? findPhbClass(n) : null;
+      extra += (cls && cls.skillsChoose) ? cls.skillsChoose : 2;
+    });
+
+    // Unlock if: new class added OR player still has unspent skill picks for current classes
+    if (newClasses.length) {
+      return { unlocked: true, extraPicks: Math.max(extra, totalChoose - selectedCount), newClasses, totalChoose, reason: 'new-class' };
+    }
+    if (selectedCount < totalChoose) {
+      return {
+        unlocked: true,
+        extraPicks: totalChoose - selectedCount,
+        newClasses: [],
+        totalChoose,
+        reason: 'unspent'
+      };
+    }
+    return { unlocked: false, extraPicks: 0, newClasses: [], totalChoose, reason: 'locked' };
+  }
+
+  function applySkillUnlockFromClasses() {
+    const ch = window.__editingCharacter || {};
+    const state = getSkillUnlockState(ch);
+    const skillBox = document.getElementById('m-skill-picker');
+    if (!skillBox) return state;
+    const names = (typeof readMulticlassFromForm === 'function')
+      ? readMulticlassFromForm().map(c => c.name).filter(Boolean)
+      : [];
+    const prevSkills = [...document.querySelectorAll('.m-skill-cb:checked')].map(cb => cb.value);
+    // If temporarily unlocked for new class, do not pass locked
+    const sheetLocked = typeof isPlayerSheetLocked === 'function' && isPlayerSheetLocked(ch);
+    const opts = {
+      classNames: names.length ? names : [names[0] || ''],
+      locked: sheetLocked && !state.unlocked
+    };
+    // Prefer baseline skills if checkboxes empty (first paint)
+    const seeds = prevSkills.length ? prevSkills : (window.__skillBaseline && window.__skillBaseline.skills) || [];
+    skillBox.innerHTML = skillPickerHtml(names[0] || '', seeds, opts);
+    // Ensure unlocked pickers are interactive
+    if (state.unlocked) {
+      skillBox.querySelectorAll('.m-skill-cb').forEach(cb => { cb.disabled = false; });
+      const picker = skillBox.querySelector('.skill-picker');
+      if (picker) picker.dataset.locked = '0';
+    }
+    if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
+    // Banner
+    let note = document.getElementById('m-skill-unlock-note');
+    if (state.unlocked && (state.reason === 'new-class' || state.reason === 'unspent')) {
+      if (!note) {
+        note = document.createElement('p');
+        note.id = 'm-skill-unlock-note';
+        note.className = 'muted small';
+        skillBox.parentElement?.insertBefore(note, skillBox);
+      }
+      const why = state.reason === 'new-class'
+        ? ('new class' + (state.newClasses.length ? ' (' + state.newClasses.map(escapeHtml).join(', ') + ')' : ''))
+        : 'unspent skill picks for your classes';
+      note.innerHTML = '<strong>Skill proficiencies unlocked</strong> (' + why + '). ' +
+        'You may select up to <strong>' + (state.totalChoose || state.extraPicks) + '</strong> skill' +
+        ((state.totalChoose || state.extraPicks) === 1 ? '' : 's') +
+        ' total. Click <strong>Save</strong> to confirm — skills lock again after save.';
+      // Raise choose limit: baseline selected + extra
+      const picker = skillBox.querySelector('.skill-picker');
+      if (picker) {
+        const baseCount = (window.__skillBaseline && window.__skillBaseline.skills)
+          ? window.__skillBaseline.skills.length
+          : prevSkills.length;
+        const newMax = baseCount + state.extraPicks;
+        // But skillPickerHtml already sums all classes — for locked+new we want at least that
+        const currentMax = parseInt(picker.dataset.choose, 10) || newMax;
+        picker.dataset.choose = String(Math.max(currentMax, newMax));
+        picker.dataset.locked = '0';
+        if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
+      }
+    } else if (note) {
+      note.remove();
+    }
+    return state;
+  }
+
   function refreshSkillsForPrimaryClass(className) {
+    if (typeof applySkillUnlockFromClasses === 'function') {
+      applySkillUnlockFromClasses();
+      return;
+    }
     const skillBox = document.getElementById('m-skill-picker');
     if (!skillBox) return;
     const names = (typeof readMulticlassFromForm === 'function')
@@ -11061,6 +11188,11 @@ setTimeout(function(){window.focus();window.print();},280);
 
         window.__asiBaseline = null;
         window.__editingCharacter = ch;
+        window.__skillBaseline = {
+          classNames: (typeof normalizeClassLevels === 'function' ? normalizeClassLevels(ch) : []).map(c => c.name).filter(Boolean),
+          skills: (ch.skills || '').split(/,\s*/).map(s => s.trim()).filter(Boolean),
+          totalChoose: 0
+        };
         window.__allowFreeFeats = !isPlayerApp();
         if (typeof wireSkillPickerLimits === 'function') wireSkillPickerLimits();
         if (typeof wireAsiEditor === 'function') wireAsiEditor(ch);
@@ -11162,10 +11294,17 @@ setTimeout(function(){window.focus();window.print();},280);
             if (el.closest('#m-asi-section')) return;
             if (el.closest('.inventory-ui') || el.closest('#m-inv-section')) return;
             if (el.closest('#m-spell-section') || el.closest('#m-char-extras') || el.closest('#m-feats-section') || el.closest('#m-asi-section')) return;
+            if (el.closest('#m-skill-picker') || el.classList.contains('m-skill-cb')) return; // skills handled by unlock state
+            if (el.id === 'm-skills') return; // summary may update from skills
             if (el.classList.contains('m-cond') || el.classList.contains('cs-view-cond')) return;
             if (el.type === 'hidden') return;
             el.disabled = true;
           });
+          // Skills: locked unless new class added this session
+          if (typeof applySkillUnlockFromClasses === 'function') applySkillUnlockFromClasses();
+          else {
+            document.querySelectorAll('.m-skill-cb').forEach(cb => { cb.disabled = true; });
+          }
           // Unlock unclaimed ASI slots only
           document.querySelectorAll('.asi-slot-row').forEach(row => {
             const id = row.dataset.asiId;
