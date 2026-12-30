@@ -5560,6 +5560,10 @@ function beginCombatantTurn(cb, ch) {
           spells: parsed.spells || [],
           equipment: parsed.equipment || [],
           creatures: parsed.creatures || [],
+          races: parsed.races || [],
+          classes: parsed.classes || [],
+          subclasses: parsed.subclasses || [],
+          feats: parsed.feats || [],
           meta: parsed.meta || {}
         };
         return _compendiumCache;
@@ -5576,6 +5580,10 @@ function beginCombatantTurn(cb, ch) {
       spells: data.spells || [],
       equipment: data.equipment || [],
       creatures: data.creatures || [],
+      races: data.races || [],
+      classes: data.classes || [],
+      subclasses: data.subclasses || [],
+      feats: data.feats || [],
       meta: data.meta || {}
     };
     _compendiumCache = normalized;
@@ -5609,6 +5617,10 @@ function beginCombatantTurn(cb, ch) {
               source: c.source, _src: c._src || 'Imported', _key: c._key,
               desc: (c.desc || '').slice(0, 280)
             })),
+            races: normalized.races || [],
+            classes: normalized.classes || [],
+            subclasses: normalized.subclasses || [],
+            feats: normalized.feats || [],
             meta: { ...(normalized.meta || {}), trimmed: true }
           };
           localStorage.setItem('cv_combat_compendium_extra', JSON.stringify(slim));
@@ -5623,11 +5635,15 @@ function beginCombatantTurn(cb, ch) {
   async function loadUserCompendiumAsync() {
     try {
       const fromIdb = await idbGetCompendium();
-      if (fromIdb && (fromIdb.spells || fromIdb.equipment || fromIdb.creatures)) {
+      if (fromIdb && (fromIdb.spells || fromIdb.equipment || fromIdb.creatures || fromIdb.races || fromIdb.classes || fromIdb.feats)) {
         _compendiumCache = {
           spells: fromIdb.spells || [],
           equipment: fromIdb.equipment || [],
           creatures: fromIdb.creatures || [],
+          races: fromIdb.races || [],
+          classes: fromIdb.classes || [],
+          subclasses: fromIdb.subclasses || [],
+          feats: fromIdb.feats || [],
           meta: fromIdb.meta || {}
         };
         try { localStorage.removeItem('cv_combat_compendium_extra'); } catch (e) {}
@@ -5645,6 +5661,10 @@ function beginCombatantTurn(cb, ch) {
           spells: parsed.spells || [],
           equipment: parsed.equipment || [],
           creatures: parsed.creatures || [],
+          races: parsed.races || [],
+          classes: parsed.classes || [],
+          subclasses: parsed.subclasses || [],
+          feats: parsed.feats || [],
           meta: parsed.meta || {}
         };
         await idbSetCompendium(_compendiumCache);
@@ -5818,9 +5838,9 @@ function beginCombatantTurn(cb, ch) {
         else equipIn.push(row);
       });
     } else if (obj && typeof obj === 'object') {
-      meta.edition = obj.edition || obj.system || '';
-      meta.source = obj.source || obj.name || '';
-      meta.attribution = obj.attribution || '';
+      meta.edition = obj.edition || obj.system || obj.meta?.edition || '';
+      meta.source = obj.source || obj.meta?.source || obj.name || obj.meta?.name || '';
+      meta.attribution = obj.attribution || obj.meta?.attribution || '';
       spellsIn = obj.spells || obj.spell || obj.Spells || [];
       equipIn = obj.equipment || obj.items || obj.gear || obj.Equipment || [];
       creaturesIn = obj.creatures || obj.monsters || obj.bestiary || [];
@@ -5997,6 +6017,11 @@ function beginCombatantTurn(cb, ch) {
   }
 
   
+
+  // Expose at load time so extensions.js (Foundry/Roll20 creature packs) can
+  // call it before any manual import; the assignment inside the function body
+  // only fires after the first call.
+  window.importCompendiumPack = importCompendiumPack;
 
   const OPEN5E_V2 = 'https://api.open5e.com/v2';
 
@@ -12786,6 +12811,10 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
           spells: [].concat(cur.spells || [], data.spells || []),
           equipment: [].concat(cur.equipment || [], data.equipment || []),
           creatures: [].concat(cur.creatures || [], data.creatures || data.monsters || []),
+          races: [].concat(cur.races || [], data.races || []),
+          classes: [].concat(cur.classes || [], data.classes || []),
+          subclasses: [].concat(cur.subclasses || [], data.subclasses || []),
+          feats: [].concat(cur.feats || [], data.feats || []),
           meta: Object.assign({}, cur.meta || {}, data.meta || {}, { importedAt: Date.now() })
         };
         if (typeof saveUserCompendium === 'function') await saveUserCompendium(merged);
@@ -25868,4 +25897,3 @@ function paintMapFrame() {
   }
 })();
 
-  try { window.importCompendiumPack = importCompendiumPack; } catch (e) {}
