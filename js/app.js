@@ -3367,7 +3367,7 @@ function requestMapVideoFromPeers() {
     if (existing) existing.remove();
     var el = document.createElement('div');
     el.id = 'rx-prompt-toast';
-    el.style.cssText = 'position:fixed;bottom:1.25rem;left:50%;transform:translateX(-50%);z-index:99999;background:#0e1c16;border:1px solid #3dbe8a;border-radius:8px;padding:0.65rem 0.9rem;display:flex;gap:0.5rem;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,0.45);color:#efe6d6;font-size:0.9rem;';
+    el.style.cssText = 'position:fixed;bottom:1.25rem;left:50%;transform:translateX(-50%);z-index:99999;background:#0e1c16;border:1px solid var(--accent);border-radius:8px;padding:0.65rem 0.9rem;display:flex;gap:0.5rem;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,0.45);color:#efe6d6;font-size:0.9rem;';
     el.innerHTML = '<span>Reaction available: <strong>' + (typeof escapeHtml === 'function' ? escapeHtml(name) : name) + '</strong></span>' +
       '<button type="button" class="btn primary btn-tiny" id="rx-use-btn">Use reaction</button>' +
       '<button type="button" class="btn ghost btn-tiny" id="rx-dismiss-btn">Dismiss</button>';
@@ -23949,7 +23949,7 @@ function escapeHtml(str) {
         ctx.drawImage(tokImg, x - dw / 2, y - dh / 2, dw, dh);
         ctx.restore();
         // Outer ring — enemy red / ally gold / pc green-tinted
-        const ring = isEnemy ? '#c23b22' : (isAlly ? '#3dbe8a' : '#2d6a4f');
+        const ring = isEnemy ? '#c23b22' : (isAlly ? ((typeof isPlayerRole === 'function' && isPlayerRole()) ? '#d97b4a' : '#3dbe8a') : '#2d6a4f');
         ctx.beginPath();
         ctx.arc(x, y, r, 0, Math.PI * 2);
         ctx.strokeStyle = ring;

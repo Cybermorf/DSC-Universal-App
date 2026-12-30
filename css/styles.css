@@ -40,6 +40,22 @@
   --sidebar-w: 240px;
   --transition: 0.18s ease;
 }
+/* Ember variant for the Player-only VTT shell: the accent family is
+   re-declared here, so every shade and every alpha tint composed from
+   --accent-rgb / --accent-mid-rgb re-hues with it. DM and Combat views
+   keep the Emerald family defined above. */
+body.vtt-player {
+  --accent-rgb: 217, 123, 74;
+  --accent-mid-rgb: 181, 98, 58;
+  --accent: #d97b4a;
+  --accent-dim: #8f4a2c;
+  --accent-mid: #b5623a;
+  --accent-highlight: #f29666;
+  --accent-bright: #ffc9a8;
+  /* warm structural borders so the shell reads ember end-to-end */
+  --border: #7a4a34;
+  --border-subtle: #45281a;
+}
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { font-size: 15px; }
 body {
