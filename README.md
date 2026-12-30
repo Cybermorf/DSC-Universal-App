@@ -142,6 +142,22 @@ Goal: one canonical data layer, no drift, before any UI work.
     stub replacement — no nav/allowlist wiring needed.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
+    **(Sheet-lock handoff — done in commit `beb2ab7`: first complete
+    player-mode save asks to lock the sheet, then locked sheets disable
+    identity/build fields — name, race, background, alignment, world,
+    ability scores — while equipment, inventory, HP/conditions, death
+    saves, inspiration, level-ups, multiclass rows, and unclaimed ASI
+    slots stay editable; a skill unlock state machine
+    (`getSkillUnlockState` / `applySkillUnlockFromClasses`, seeded from
+    `window.__skillBaseline` at modal open) re-enables skill picks only
+    when a new class arrives at level-up. `isPlayerApp()` now also
+    honors the persisted player role — the missing activation, since
+    the lock code had been inert since `aa01509`. Also defines
+    `classLevelsSummary`, which party cards already referenced but
+    nothing defined (card rendering crashed without it). Verified
+    in-browser: player mode shows the lock banner, disabled fields,
+    and locked skills; DM mode opens the same sheet fully editable
+    with no lock prompt.)**
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
    `getVttRole()` mechanism into a first-class DM/Player toggle; player mode
    hides DM-only sections. **(Done in commit `f9e83ee`: header toggle persists
