@@ -197,7 +197,12 @@ Goal: one canonical data layer, no drift, before any UI work.
    sites, 79 rgba tints, 3 stale fallbacks, 2 selection rings) points at
    them; the two near-duplicate greens were folded in. Canvas paint
    colors stay literal since `var()` cannot reach them. Iconography
-   lands with item 2's sidebar.)**
+   lands with item 2's sidebar. The Emerald/Ember role split lands in
+   `e7a8635`: `body.vtt-player` re-declares the accent family in Ember
+   hues, so every shade and alpha tint in the Player-only shell re-hues
+   together while DM and Combat keep Emerald; the two literals `var()`
+   cannot reach — reaction-toast border and ally token ring — now
+   resolve role-aware.)**
 2. Tile-based home dashboard + icon sidebar navigation.
 3. Character sheets rebuilt as expandable panels with remembered state;
    selection expander grids for choices.
