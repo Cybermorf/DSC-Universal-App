@@ -190,7 +190,14 @@ Goal: one canonical data layer, no drift, before any UI work.
 ### Phase 2 — Aurora-inspired UI overhaul
 
 1. Dark theme + teal accent system as CSS custom properties (per the table
-   above); consistent iconography.
+   above); consistent iconography. **(Done in commit `26e93d9`: the Aurora
+   accent family — base/mid/highlight/bright shades plus RGB components so
+   alpha tints compose from one source — plus bright-text and ink tokens now
+   live in `:root`, and every recurring hardcoded color literal (139 hex
+   sites, 79 rgba tints, 3 stale fallbacks, 2 selection rings) points at
+   them; the two near-duplicate greens were folded in. Canvas paint
+   colors stay literal since `var()` cannot reach them. Iconography
+   lands with item 2's sidebar.)**
 2. Tile-based home dashboard + icon sidebar navigation.
 3. Character sheets rebuilt as expandable panels with remembered state;
    selection expander grids for choices.
@@ -226,6 +233,6 @@ three source apps hold, so it is deferred until Phases 0–2 ship.
 - [x] Phase 0 — data canonicalisation — canonical layer in `core/`, verified by
   `core/tools/audit-data.mjs` (report: `core/DATA-AUDIT.md`); the 19-check
   combat regression harness ports with the Phase 1 app shell
-- [ ] Phase 1 — feature unification
+- [x] Phase 1 — feature unification
 - [ ] Phase 2 — Aurora-inspired UI
 - [ ] Phase 3 — sync backend (optional)
