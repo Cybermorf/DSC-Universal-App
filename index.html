@@ -21,7 +21,7 @@
           '#menu-toggle', '.menu-toggle', 'button[aria-label="Menu"]', 'button[title="Menu"]',
           '#sidebar-collapse-btn', '.sidebar-collapse-btn',
           '#sidebar', '.sidebar', 'aside.sidebar',
-          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes', '#view-party',
+          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes', '#view-party', '#view-factions', '#view-forces', '#view-notes',
           '.app-header', 'header.app-header', 'header',
           '.header-left', '.header-right', '#dice-toggle', '#dice-panel', '.dice-panel',
           '#view-map .view-header', '.view-desc', 'nav', '.app-nav',
@@ -191,6 +191,18 @@
         <button class="nav-item" data-view="party">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           Party &amp; Roster
+        </button>
+        <button class="nav-item" data-view="factions">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Factions &amp; Rep
+        </button>
+        <button class="nav-item" data-view="forces">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          Active Forces
+        </button>
+        <button class="nav-item" data-view="notes">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+          Notes
         </button>
         <button class="nav-item" data-view="tools">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
@@ -445,13 +457,45 @@
 
 
       <!-- Factions View -->
-
+      <section id="view-factions" class="view">
+        <div class="view-header">
+          <h1>Factions &amp; Reputation</h1>
+          <button id="new-faction-btn" class="btn primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Add Faction
+          </button>
+        </div>
+        <p class="view-desc">Reputation ranges from −3 (hostile) to +3 (allied). Track only factions that can change situations that matter to the characters.</p>
+        <div id="factions-list" class="factions-list"></div>
+        <div id="empty-factions" class="empty-state hidden">
+          <p>No factions tracked yet. Add governments, cults, merchant houses, or temples the party interacts with.</p>
+        </div>
+      </section>
 
       <!-- Forces View -->
-
+      <section id="view-forces" class="view">
+        <div class="view-header">
+          <h1>Active Forces</h1>
+          <button id="new-force-btn" class="btn primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Add Force
+          </button>
+        </div>
+        <p class="view-desc">The <strong>Dynamic Influence Engine</strong> treats major antagonists, factions, cults, or disasters as active forces. Each force has a Public Face, Primary Goal, Political / Corruptive / Disruptive Influence (0–6), a six-segment Agenda Clock, Awareness of the party (0–4), and Pressure (0–4). Use <strong>Force Turn</strong> after major operations, downtime, or journeys.</p>
+        <div id="forces-list" class="forces-list"></div>
+        <div id="empty-forces" class="empty-state hidden">
+          <p>No active forces. When a power has goals that will progress even without the heroes, record it here.</p>
+        </div>
+      </section>
 
       <!-- Notes View -->
-
+      <section id="view-notes" class="view">
+        <div class="view-header">
+          <h1>Campaign Notes</h1>
+          <button id="save-notes-btn" class="btn secondary">Save Notes</button>
+        </div>
+        <textarea id="campaign-notes" class="notes-area" placeholder="Free-form notes, secrets the players don't know, future plot seeds, world state changes..."></textarea>
+      </section>
 
       <!-- Tools View -->
         <!-- class tables injected -->

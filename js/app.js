@@ -798,7 +798,15 @@
     return arr[Math.floor(Math.random() * arr.length)];
   }
 
-  function generateFaction() { /* stripped from Combat Tracker */ return null; }
+  function generateFaction() {
+    return {
+      name: generateFactionName(),
+      type: pick(GENERATORS.factionTypes),
+      world: pick(WORLDS),
+      reputation: Math.floor(Math.random() * 3) - 1, // -1, 0, or +1
+      notes: pick(GENERATORS.factionNotes)
+    };
+  }
 
   function clamp(n, min, max) {
     return Math.max(min, Math.min(max, n));
@@ -2194,7 +2202,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -11567,15 +11575,665 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
     }
   }
 
-  function renderFactions() { /* stripped */ }
+  // ─── DIE forces & factions machinery — ported verbatim from DSCToolkt ───────
+  // (faction/force generation + normalization, the force-turn engine, influence
+  //  bars and agenda clocks, renderers for factions/forces/notes). Do not edit
+  // here; sync from the Toolkit source instead.
 
-  async function promptForce() { /* stripped */ return null; }
+  function generateFactionName() {
+    return `The ${pick(GENERATORS.factionPrefixes)} ${pick(GENERATORS.factionNouns)}`;
+  }
+
+  function generateForceName() {
+    const tpl = pick(GENERATORS.forceNameTemplates);
+    return tpl
+      .replace('{adj}', pick(GENERATORS.forceAdjs))
+      .replace('{noun}', pick(GENERATORS.forceNouns))
+      .replace('{place}', pick(GENERATORS.forcePlaces))
+      .replace('{name}', pick(GENERATORS.forceNames));
+  }
+
+  function generateForce() {
+    const pol = Math.floor(Math.random() * 5);       // 0–4 typical
+    const cor = Math.floor(Math.random() * 5);
+    const dis = Math.floor(Math.random() * 5);
+    // Ensure at least one influence is meaningful
+    const maxInf = Math.max(pol, cor, dis);
+    const bump = maxInf === 0 ? 2 : 0;
+    return {
+      name: generateForceName(),
+      type: pick(GENERATORS.forceTypes),
+      publicFace: pick(GENERATORS.publicFaces),
+      goal: pick(GENERATORS.goals),
+      political: clamp(pol + (bump && pol === maxInf ? bump : 0), 0, 6),
+      corruptive: clamp(cor + (bump && cor === maxInf ? bump : 0), 0, 6),
+      disruptive: clamp(dis + (bump && dis === maxInf ? bump : 0), 0, 6),
+      agendaClock: Math.floor(Math.random() * 3), // start early
+      awareness: Math.floor(Math.random() * 2),   // 0–1
+      pressure: Math.floor(Math.random() * 2),
+      assets: pick(GENERATORS.assets),
+      vulnerabilities: pick(GENERATORS.vulnerabilities),
+      resources: pick(GENERATORS.resources),
+      status: pick(GENERATORS.statusSnippets),
+      lastAction: ''
+    };
+  }
+
+  function normalizeForce(f) {
+    // Migrate older force records to full DIE shape
+    return {
+      id: f.id,
+      name: f.name || 'Unnamed Force',
+      type: f.type || 'Antagonist',
+      publicFace: f.publicFace || '',
+      goal: f.goal || '',
+      political: clamp(Number(f.political) || 0, 0, 6),
+      corruptive: clamp(Number(f.corruptive) || 0, 0, 6),
+      disruptive: clamp(Number(f.disruptive) || 0, 0, 6),
+      agendaClock: clamp(Number(f.agendaClock) || 0, 0, 6),
+      awareness: clamp(Number(f.awareness) || 0, 0, 4),
+      pressure: clamp(Number(f.pressure) || 0, 0, 4),
+      assets: f.assets || f.resources || '',
+      vulnerabilities: f.vulnerabilities || '',
+      resources: f.resources || '',
+      status: f.status || '',
+      lastAction: f.lastAction || '',
+      notes: f.notes || ''
+    };
+  }
+
+  function dominantInfluence(f) {
+    const scores = [
+      { key: 'political', val: f.political || 0 },
+      { key: 'corruptive', val: f.corruptive || 0 },
+      { key: 'disruptive', val: f.disruptive || 0 }
+    ];
+    scores.sort((a, b) => b.val - a.val);
+    return scores[0].key;
+  }
+
+  function influenceReach(rating) {
+    const labels = [
+      'none', 'individual / crew', 'settlement', 'regional',
+      'planetary', 'multi-world', 'system-defining'
+    ];
+    return labels[clamp(rating, 0, 6)] || 'none';
+  }
+
+  function clockHtml(segments) {
+    const filled = clamp(segments, 0, 6);
+    let dots = '';
+    for (let i = 1; i <= 6; i++) {
+      dots += `<span class="clock-seg ${i <= filled ? 'filled' : ''}" title="Segment ${i}"></span>`;
+    }
+    const label = GENERATORS.clockStageLabels[filled] || '';
+    return `<div class="agenda-clock" title="Primary Agenda Clock: ${filled}/6 — ${label}">${dots}<span class="clock-label">${filled}/6 · ${escapeHtml(label)}</span></div>`;
+  }
+
+  function influenceBarHtml(label, value, cls) {
+    const v = clamp(value, 0, 6);
+    return `<div class="inf-bar ${cls}" title="${label}: ${v}/6 (${influenceReach(v)})"><span class="inf-name">${label.slice(0, 3)}</span><div class="inf-track"><div class="inf-fill" style="width:${(v / 6) * 100}%"></div></div><span class="inf-val">${v}</span></div>`;
+  }
+
+  function applyPlayerDisruption(f, level) {
+    const notes = [];
+    const clockBefore = f.agendaClock;
+    if (level === 'minor') {
+      f.agendaClock = clamp(f.agendaClock - 1, 0, 6);
+      f.pressure = clamp(f.pressure + 1, 0, 4);
+      if (f.awareness < 4 && Math.random() < 0.5) f.awareness = clamp(f.awareness + 1, 0, 4);
+      notes.push(`Players disrupted operations: agenda clock retracts ${clockBefore} → ${f.agendaClock}/6.`);
+      notes.push(`Pressure rises to ${f.pressure}/4 as the force reacts.`);
+    } else if (level === 'major') {
+      f.agendaClock = clamp(f.agendaClock - 2, 0, 6);
+      f.pressure = clamp(f.pressure + 1, 0, 4);
+      f.awareness = clamp(f.awareness + 1, 0, 4);
+      const dom = dominantInfluence(f);
+      if (dom === 'political') f.political = clamp(f.political - 1, 0, 6);
+      else if (dom === 'corruptive') f.corruptive = clamp(f.corruptive - 1, 0, 6);
+      else f.disruptive = clamp(f.disruptive - 1, 0, 6);
+      notes.push(`Major player interference: agenda clock retracts ${clockBefore} → ${f.agendaClock}/6.`);
+      notes.push(`Dominant ${dom} influence slips by 1. Awareness ${f.awareness}/4 · Pressure ${f.pressure}/4.`);
+    } else if (level === 'thwarted') {
+      const target = Math.min(f.agendaClock - 3, 2);
+      f.agendaClock = clamp(target, 0, 6);
+      f.pressure = clamp(f.pressure + 2, 0, 4);
+      f.awareness = clamp(f.awareness + 1, 0, 4);
+      const dom = dominantInfluence(f);
+      if (dom === 'political') f.political = clamp(f.political - 1, 0, 6);
+      else if (dom === 'corruptive') f.corruptive = clamp(f.corruptive - 1, 0, 6);
+      else f.disruptive = clamp(f.disruptive - 1, 0, 6);
+      notes.push(`Goal actively thwarted: agenda clock collapses ${clockBefore} → ${f.agendaClock}/6.`);
+      notes.push(`The force is wounded but alert — Awareness ${f.awareness}/4 · Pressure ${f.pressure}/4.`);
+    }
+    if (level !== 'none') {
+      f.status = `Player disruption (${level}): clock ${f.agendaClock}/6`;
+    }
+    return { level, notes, clockBefore, clockAfter: f.agendaClock };
+  }
+
+  function applyFactionGoalRetraction(c, force, disruption) {
+    if (!c.factions || !disruption || disruption.level === 'none') return null;
+    const fname = String(force.name || '').toLowerCase().trim();
+    if (!fname) return null;
+    const fac = c.factions.find(x => {
+      const n = String(x.name || '').toLowerCase().trim();
+      return n && (n === fname || n.includes(fname) || fname.includes(n));
+    });
+    if (!fac) return null;
+    const before = Number(fac.reputation) || 0;
+    let delta = 0;
+    if (disruption.level === 'major') delta = before >= 0 ? -1 : 1;
+    else if (disruption.level === 'thwarted') delta = before > 0 ? -1 : (before < 0 ? 1 : 0);
+    fac.reputation = clamp(before + delta, -3, 3);
+    const goalNote = disruption.level === 'thwarted'
+      ? 'Primary agenda stalled by the party.'
+      : disruption.level === 'major'
+        ? 'Agenda set back by party action.'
+        : 'Operations hindered.';
+    const line = `[Force Turn] ${goalNote} Linked force «${force.name}» clock ${disruption.clockBefore}→${disruption.clockAfter}.`;
+    fac.notes = [fac.notes || '', line].filter(Boolean).join('\n');
+    return {
+      faction: fac.name,
+      reputationBefore: before,
+      reputationAfter: fac.reputation,
+      note: goalNote
+    };
+  }
+
+  function runForceTurn(f, disruptionLevel = 'none') {
+    const n = normalizeForce(f);
+    Object.assign(f, n);
+
+    const disruption = applyPlayerDisruption(f, disruptionLevel || 'none');
+
+    const maxInf = Math.max(f.political, f.corruptive, f.disruptive);
+    const dom = dominantInfluence(f);
+    const actionTable = dom === 'political' ? GENERATORS.politicalActions
+      : dom === 'corruptive' ? GENERATORS.corruptiveActions
+      : GENERATORS.disruptiveActions;
+
+    const disruptPenalty = disruptionLevel === 'none' ? 0 : disruptionLevel === 'minor' ? 0.12 : disruptionLevel === 'major' ? 0.22 : 0.35;
+    const actChance = 0.35 + (maxInf * 0.08) + (f.pressure * 0.05) + (disruptionLevel !== 'none' ? 0.1 : 0);
+    const acts = Math.random() < actChance;
+
+    const clockChance = Math.max(0.05, 0.25 + (maxInf * 0.07) + (f.pressure >= 3 ? 0.1 : 0) - disruptPenalty);
+    const advancesClock = disruptionLevel !== 'thwarted' && f.agendaClock < 6 && Math.random() < clockChance;
+
+    let actionText = '';
+    let clockNote = '';
+    let awarenessNote = '';
+    let pressureNote = '';
+
+    if (acts) {
+      actionText = pick(actionTable);
+      if (disruptionLevel !== 'none') actionText = `In reaction to the party: ${actionText}`;
+      f.lastAction = actionText;
+      f.status = actionText;
+    } else {
+      actionText = disruptionLevel !== 'none'
+        ? 'Reeling from setbacks — consolidates assets and watches the party.'
+        : pick(GENERATORS.statusSnippets);
+      f.status = actionText;
+    }
+
+    if (disruption.notes.length) clockNote = disruption.notes.join(' ');
+    if (advancesClock) {
+      f.agendaClock = clamp(f.agendaClock + 1, 0, 6);
+      const adv = `Agenda clock advances to ${f.agendaClock}/6 — ${GENERATORS.clockStageLabels[f.agendaClock]}.`;
+      clockNote = clockNote ? `${clockNote} ${adv}` : adv;
+    }
+
+    if (acts && f.awareness < 4 && Math.random() < 0.2 + f.awareness * 0.05 + (disruptionLevel !== 'none' ? 0.2 : 0)) {
+      f.awareness = clamp(f.awareness + 1, 0, 4);
+      awarenessNote = `Awareness of the party rises to ${f.awareness}/4.`;
+    }
+
+    if (f.agendaClock >= 4 && f.pressure < 3 && Math.random() < 0.3) {
+      f.pressure = clamp(f.pressure + 1, 0, 4);
+      pressureNote = `Pressure rises to ${f.pressure}/4.`;
+    } else if (f.pressure >= 3 && disruptionLevel === 'none' && Math.random() < 0.15) {
+      f.pressure = clamp(f.pressure - 1, 0, 4);
+      pressureNote = `After escalating, pressure eases to ${f.pressure}/4.`;
+    }
+
+    return {
+      name: f.name,
+      forceId: f.id,
+      acted: acts,
+      action: actionText,
+      clock: f.agendaClock,
+      clockNote,
+      awareness: f.awareness,
+      awarenessNote,
+      pressure: f.pressure,
+      pressureNote,
+      dominant: dom,
+      maxInf,
+      goalComplete: f.agendaClock >= 6,
+      disruption: disruptionLevel,
+      disruptionNotes: disruption.notes,
+      disruptionDetail: disruption
+    };
+  }
+
+  async function forceTurn() {
+    const c = getActive();
+    if (!c || c.forces.length === 0) {
+      toast('No active forces — add forces first');
+      return;
+    }
+
+    c.forces = c.forces.map(f => {
+      const n = normalizeForce(f);
+      Object.assign(f, n);
+      return f;
+    });
+
+    const rows = c.forces.map(f => `
+      <div class="force-disrupt-row" data-force-id="${escapeAttr(f.id)}">
+        <div class="force-disrupt-name">
+          <strong>${escapeHtml(f.name)}</strong>
+          <span class="muted small">Clock ${f.agendaClock}/6 · ${formatRichText(f.goal || 'No goal set')}</span>
+        </div>
+        <label class="field compact">
+          <span class="muted small">Party disruption</span>
+          <select class="force-disrupt-select" data-force-id="${escapeAttr(f.id)}">
+            <option value="none" selected>None — goals proceed</option>
+            <option value="minor">Minor — hindered (−1 clock, +pressure)</option>
+            <option value="major">Major — set back (−2 clock, −influence)</option>
+            <option value="thwarted">Thwarted — agenda collapses (−3 clock)</option>
+          </select>
+        </label>
+      </div>`).join('');
+
+    let captured = null;
+    const confirmed = await openModal({
+      title: 'Force Turn — Player Disruption',
+      wide: true,
+      bodyHtml: `
+        <p class="muted">Mark how the party affected each force’s goals this interval. Disruptions <strong>retract agenda clocks</strong> and can update linked factions. Forces then act — disrupted ones retaliate more and advance goals less.</p>
+        <div class="force-disrupt-list">${rows}</div>
+        <div class="field" style="margin-top:0.75rem">
+          <label>DM notes for this turn (optional)</label>
+          <textarea id="force-turn-notes" rows="2" placeholder="What the party did this interval…"></textarea>
+        </div>
+      `,
+      confirmText: 'Run Force Turn',
+      onConfirm: () => {
+        const map = {};
+        document.querySelectorAll('.force-disrupt-select').forEach(sel => {
+          map[sel.getAttribute('data-force-id')] = sel.value || 'none';
+        });
+        captured = {
+          map,
+          notes: (document.getElementById('force-turn-notes')?.value || '').trim()
+        };
+        return true;
+      }
+    });
+    if (!confirmed || !captured) return;
+
+    const factionHits = [];
+    const reports = c.forces.map(f => {
+      const level = captured.map[f.id] || 'none';
+      const report = runForceTurn(f, level);
+      const facHit = applyFactionGoalRetraction(c, f, report.disruptionDetail);
+      if (facHit) {
+        report.factionNote = facHit;
+        factionHits.push(facHit);
+      }
+      return report;
+    });
+
+    if (captured.notes) {
+      c.notes = [c.notes || '', `[Force Turn] ${captured.notes}`].filter(Boolean).join('\n\n');
+    }
+    // Store last force-turn log on campaign
+    c.lastForceTurn = {
+      at: new Date().toISOString(),
+      notes: captured.notes,
+      reports: reports.map(r => ({
+        name: r.name,
+        disruption: r.disruption,
+        clock: r.clock,
+        action: r.action,
+        clockNote: r.clockNote
+      }))
+    };
+    c.updatedAt = new Date().toISOString();
+    save();
+    renderForces();
+    if (typeof renderFactions === 'function') {
+      try { renderFactions(); } catch (e) {}
+    }
+
+    const lines = reports.map(r => {
+      let html = `<li class="force-turn-item">
+        <strong>${escapeHtml(r.name)}</strong>
+        <span class="dom-tag ${r.dominant}">${r.dominant}</span>`;
+      if (r.disruption && r.disruption !== 'none') {
+        html += `<span class="dom-tag disrupt">${escapeHtml(r.disruption)}</span>`;
+      }
+      html += `<div class="turn-action">${escapeHtml(r.action)}</div>`;
+      if (r.clockNote) html += `<div class="turn-clock">⏱ ${escapeHtml(r.clockNote)}</div>`;
+      if (r.awarenessNote) html += `<div class="turn-meta">${escapeHtml(r.awarenessNote)}</div>`;
+      if (r.pressureNote) html += `<div class="turn-meta">${escapeHtml(r.pressureNote)}</div>`;
+      if (r.factionNote) {
+        html += `<div class="turn-meta">🏛 Faction <strong>${escapeHtml(r.factionNote.faction)}</strong>: ${escapeHtml(r.factionNote.note)} (rep ${r.factionNote.reputationBefore} → ${r.factionNote.reputationAfter})</div>`;
+      }
+      if (r.goalComplete) html += `<div class="turn-alert">⚠ Primary goal achieved — the campaign transforms.</div>`;
+      html += `</li>`;
+      return html;
+    }).join('');
+
+    openModal({
+      title: 'Dynamic Influence — Force Turn Results',
+      wide: true,
+      bodyHtml: `
+        <p class="muted">The world moved. Agenda clocks retracted where the party interfered; forces then acted according to influence, awareness, and pressure.</p>
+        ${captured.notes ? `<p class="muted small"><strong>DM notes:</strong> ${formatRichText(captured.notes)}</p>` : ''}
+        <ul class="force-turn-list">${lines}</ul>
+        ${factionHits.length ? `<p class="muted small">${factionHits.length} linked faction(s) updated.</p>` : '<p class="muted small">Tip: name a Force like its Faction to auto-link reputation when goals are disrupted.</p>'}
+      `,
+      confirmText: 'Done',
+      onConfirm: () => true
+    });
+  }
+  function renderFactions() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+
+    const list = $('#factions-list');
+    const empty = $('#empty-factions');
+    list.innerHTML = '';
+
+    if (c.factions.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    const sorted = [...c.factions].sort((a, b) => Math.abs(b.reputation) - Math.abs(a.reputation) || a.name.localeCompare(b.name));
+
+    sorted.forEach(f => {
+      const card = document.createElement('div');
+      card.className = 'faction-card';
+      const repClass = f.reputation < 0 ? 'neg' : f.reputation > 0 ? 'pos' : 'zero';
+      const sign = f.reputation > 0 ? '+' : '';
+      card.innerHTML = `
+        <div>
+          <h3>${escapeHtml(f.name)}</h3>
+          <div class="faction-meta">${escapeHtml(f.type || 'Faction')}${f.world ? ' · ' + escapeHtml(f.world) : ''}${f.notes ? ' · ' + escapeHtml(f.notes.slice(0, 60)) + (f.notes.length > 60 ? '…' : '') : ''}</div>
+        </div>
+        <div class="rep-controls">
+          <button class="rep-btn dec" title="Decrease">−</button>
+          <span class="rep-value ${repClass}">${sign}${f.reputation}</span>
+          <button class="rep-btn inc" title="Increase">+</button>
+        </div>
+        <div class="actions">
+          <button class="btn secondary edit-faction">Edit</button>
+          <button class="btn danger delete-faction">Remove</button>
+        </div>
+      `;
+      card.querySelector('.dec').addEventListener('click', () => {
+        f.reputation = Math.max(-3, f.reputation - 1);
+        c.updatedAt = new Date().toISOString();
+        save();
+        renderFactions();
+      });
+      card.querySelector('.inc').addEventListener('click', () => {
+        f.reputation = Math.min(3, f.reputation + 1);
+        c.updatedAt = new Date().toISOString();
+        save();
+        renderFactions();
+      });
+      card.querySelector('.edit-faction').addEventListener('click', () => promptFaction(f));
+      card.querySelector('.delete-faction').addEventListener('click', async () => {
+        const ok = await openModal({
+          title: 'Remove Faction?',
+          bodyHtml: `<p>Remove <strong>${escapeHtml(f.name)}</strong>?</p>`,
+          confirmText: 'Remove',
+          onConfirm: () => {
+            c.factions = c.factions.filter(x => x.id !== f.id);
+            c.updatedAt = new Date().toISOString();
+            save();
+            return true;
+          },
+        });
+        if (ok) {
+          toast('Faction removed');
+          renderFactions();
+        }
+      });
+      list.appendChild(card);
+    });
+  }
+
+  async function promptForce(existing = null) {
+    const c = getActive();
+    if (!c) return;
+
+    const p = existing ? normalizeForce(existing) : {
+      name: '', type: 'Antagonist', publicFace: '', goal: '',
+      political: 2, corruptive: 1, disruptive: 1,
+      agendaClock: 0, awareness: 0, pressure: 0,
+      assets: '', vulnerabilities: '', resources: '', status: '', lastAction: ''
+    };
+
+    const body = `
+      <div class="field gen-row">
+        <label>Force Name</label>
+        <div class="input-with-btn">
+          <input type="text" id="m-name" value="${escapeAttr(p.name)}" placeholder="e.g. The Hollow Sovereign" />
+          <button type="button" class="btn secondary gen-btn" id="gen-force-btn" title="Generate random force">🎲</button>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label>Type</label>
+          <select id="m-type">${GENERATORS.forceTypes.map(t =>
+            `<option value="${t}" ${p.type === t ? 'selected' : ''}>${t}</option>`
+          ).join('')}</select>
+        </div>
+        <div class="field">
+          <label>Agenda Clock (0–6)</label>
+          <input type="number" id="m-clock" min="0" max="6" value="${p.agendaClock}" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Public Face</label>
+        <input type="text" id="m-face" value="${escapeAttr(p.publicFace)}" placeholder="What ordinary people believe this force to be" />
+      </div>
+      <div class="field">
+        <label>Primary Goal</label>
+        <textarea id="m-goal" rows="2" placeholder="One concrete, observable result it wants">${formatRichText(p.goal)}</textarea>
+      </div>
+      <div class="field">
+        <label>Three Influences (0–6)</label>
+        <div class="form-row triple">
+          <div class="field"><label class="small">Political</label><input type="number" id="m-pol" min="0" max="6" value="${p.political}" /></div>
+          <div class="field"><label class="small">Corruptive</label><input type="number" id="m-cor" min="0" max="6" value="${p.corruptive}" /></div>
+          <div class="field"><label class="small">Disruptive</label><input type="number" id="m-dis" min="0" max="6" value="${p.disruptive}" /></div>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label>Awareness of Party (0–4)</label>
+          <input type="number" id="m-aware" min="0" max="4" value="${p.awareness}" />
+        </div>
+        <div class="field">
+          <label>Pressure (0–4)</label>
+          <input type="number" id="m-pressure" min="0" max="4" value="${p.pressure}" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Assets</label>
+        <textarea id="m-assets" rows="2" placeholder="What it can use to act">${formatRichText(p.assets)}</textarea>
+      </div>
+      <div class="field">
+        <label>Vulnerabilities</label>
+        <textarea id="m-vuln" rows="2" placeholder="What the party could exploit">${formatRichText(p.vulnerabilities)}</textarea>
+      </div>
+      <div class="field">
+        <label>Status / Last Known Action</label>
+        <textarea id="m-status" rows="2" placeholder="What has it done recently?">${escapeHtml(p.status || p.lastAction)}</textarea>
+      </div>
+    `;
+
+    const confirmed = await openModal({
+      title: existing ? 'Edit Force — Dynamic Influence' : 'Add Active Force',
+      bodyHtml: body,
+      onConfirm: () => {
+        const name = $('#m-name')?.value?.trim();
+        if (!name) { toast('Name required'); return false; }
+        const data = {
+          name,
+          type: $('#m-type').value,
+          publicFace: $('#m-face').value.trim(),
+          goal: $('#m-goal').value.trim(),
+          political: clamp(parseInt($('#m-pol').value, 10) || 0, 0, 6),
+          corruptive: clamp(parseInt($('#m-cor').value, 10) || 0, 0, 6),
+          disruptive: clamp(parseInt($('#m-dis').value, 10) || 0, 0, 6),
+          agendaClock: clamp(parseInt($('#m-clock').value, 10) || 0, 0, 6),
+          awareness: clamp(parseInt($('#m-aware').value, 10) || 0, 0, 4),
+          pressure: clamp(parseInt($('#m-pressure').value, 10) || 0, 0, 4),
+          assets: $('#m-assets').value.trim(),
+          vulnerabilities: $('#m-vuln').value.trim(),
+          resources: $('#m-assets').value.trim(),
+          status: $('#m-status').value.trim(),
+          lastAction: $('#m-status').value.trim(),
+        };
+        if (existing) {
+          Object.assign(existing, data);
+        } else {
+          c.forces.push({ id: uid(), ...data });
+        }
+        c.updatedAt = new Date().toISOString();
+        save();
+        return true;
+      },
+      afterOpen: () => {
+        const genBtn = $('#gen-force-btn');
+        if (genBtn) {
+          genBtn.onclick = () => {
+            const g = generateForce();
+            $('#m-name').value = g.name;
+            $('#m-type').value = g.type;
+            $('#m-face').value = g.publicFace;
+            $('#m-goal').value = g.goal;
+            $('#m-pol').value = g.political;
+            $('#m-cor').value = g.corruptive;
+            $('#m-dis').value = g.disruptive;
+            $('#m-clock').value = g.agendaClock;
+            $('#m-aware').value = g.awareness;
+            $('#m-pressure').value = g.pressure;
+            $('#m-assets').value = g.assets;
+            $('#m-vuln').value = g.vulnerabilities;
+            $('#m-status').value = g.status;
+            toast('Force generated — edit as needed');
+          };
+        }
+      },
+    });
+
+    if (confirmed) {
+      toast(existing ? 'Force updated' : 'Force added');
+      renderForces();
+    }
+  }
 
 
-  function renderForces() { /* stripped */ }
+  function renderForces() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+
+    const list = $('#forces-list');
+    const empty = $('#empty-forces');
+    list.innerHTML = '';
+
+    let bar = $('#forces-action-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'forces-action-bar';
+      bar.className = 'action-bar';
+      const header = $('#view-forces .view-header');
+      if (header) header.insertAdjacentElement('afterend', bar);
+    }
+    bar.innerHTML = `
+      <button id="force-turn-btn" class="btn primary" title="Run a Force Turn for all active forces">
+        ⚡ Force Turn
+      </button>
+      <span class="muted small">Dynamic Influence Engine — advances clocks, actions, awareness &amp; pressure.</span>
+    `;
+    $('#force-turn-btn')?.addEventListener('click', forceTurn);
+
+    if (c.forces.length === 0) {
+      empty.classList.remove('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    c.forces.forEach(raw => {
+      const f = normalizeForce(raw);
+      // Keep store in sync with normalized shape
+      Object.assign(raw, f);
+
+      const card = document.createElement('div');
+      card.className = 'force-card' + (f.agendaClock >= 5 ? ' imminent' : '') + (f.agendaClock >= 6 ? ' complete' : '');
+      card.innerHTML = `
+        <div class="force-header">
+          <span class="force-type">${escapeHtml(f.type)}</span>
+          <h3>${escapeHtml(f.name)}</h3>
+          ${f.publicFace ? `<div class="public-face">Public face: ${formatRichText(f.publicFace)}</div>` : ''}
+        </div>
+        ${f.goal ? `<div class="goal"><strong>Goal:</strong> ${formatRichText(f.goal)}</div>` : ''}
+        <div class="influence-row">
+          ${influenceBarHtml('Political', f.political, 'pol')}
+          ${influenceBarHtml('Corruptive', f.corruptive, 'cor')}
+          ${influenceBarHtml('Disruptive', f.disruptive, 'dis')}
+        </div>
+        ${clockHtml(f.agendaClock)}
+        <div class="aware-pressure">
+          <span class="ap-pill" title="What the force knows about the party">Awareness ${f.awareness}/4</span>
+          <span class="ap-pill pressure-${f.pressure}" title="How threatened the force feels">Pressure ${f.pressure}/4</span>
+        </div>
+        ${f.assets ? `<div class="resources"><strong>Assets:</strong> ${formatRichText(f.assets)}</div>` : ''}
+        ${f.vulnerabilities ? `<div class="resources"><strong>Vulnerabilities:</strong> ${formatRichText(f.vulnerabilities)}</div>` : ''}
+        ${f.status ? `<div class="resources"><strong>Status:</strong> ${escapeHtml(f.status)}</div>` : ''}
+        <div class="actions">
+          <button class="btn secondary edit-force">Edit</button>
+          <button class="btn danger delete-force">Remove</button>
+        </div>
+      `;
+      card.querySelector('.edit-force').addEventListener('click', () => promptForce(raw));
+      card.querySelector('.delete-force').addEventListener('click', async () => {
+        const ok = await openModal({
+          title: 'Remove Force?',
+          bodyHtml: `<p>Remove <strong>${escapeHtml(f.name)}</strong> from active forces?</p>`,
+          confirmText: 'Remove',
+          onConfirm: () => {
+            c.forces = c.forces.filter(x => x.id !== raw.id);
+            c.updatedAt = new Date().toISOString();
+            save();
+            return true;
+          },
+        });
+        if (ok) {
+          toast('Force removed');
+          renderForces();
+        }
+      });
+      list.appendChild(card);
+    });
+  }
 
   // ─── Notes ───────────────────────────────────────────────────────────────
-  function renderNotes() { /* stripped */ }
+  function renderNotes() {
+    const c = getActive();
+    if (!c) return setView('campaigns');
+    $('#campaign-notes').value = c.notes || '';
+  }
 
   function bindNotes() {
     let notesTimer;
