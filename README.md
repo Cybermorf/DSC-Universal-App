@@ -121,6 +121,18 @@ Goal: one canonical data layer, no drift, before any UI work.
     item and `#view-party` markup added, `#view-party` removed from the
     combat-tracker hide rule and added to the player-shell kill list.
     Player mode keeps it hidden.)**
+    **(Dynamic influence engine — forces, factions, notes — done in
+    commit `8703c7d`: `generateFaction()` / `generateForce()` /
+    `normalizeForce()`, the influence math (`dominantInfluence`,
+    `influenceReach`), the force-turn loop (`runForceTurn` /
+    `forceTurn`, player disruption, goal retraction), and the
+    `renderFactions()` / `renderForces()` / `renderNotes()`
+    renderers restored verbatim from Toolkt — 17 functions, each
+    verified single-def; `setView` allowlist widened with
+    `factions`, `forces`, `notes`, nav items and section markup
+    added, the three ids removed from the combat-tracker hide
+    rule and added to the player-shell kill list. Player mode
+    keeps them hidden.)**
 3. Port DSCPlayer-Companion's **sheet-lock** UI (players edit only equipment,
    HP/conditions, level-ups, unclaimed ASI slots on locked sheets).
 4. Role switch: extend the existing `isPlayerRole()` / `?role=player` /
