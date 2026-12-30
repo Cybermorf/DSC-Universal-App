@@ -203,7 +203,12 @@ Goal: one canonical data layer, no drift, before any UI work.
    together while DM and Combat keep Emerald; the two literals `var()`
    cannot reach — reaction-toast border and ally token ring — now
    resolve role-aware.)**
-2. Tile-based home dashboard + icon sidebar navigation.
+2. Tile-based home dashboard + icon sidebar navigation. **(Icon sidebar
+   nav shipped earlier; the dashboard landed in commit `1f3dc8d`: Overview
+   now opens with six at-a-glance tiles — encounter, party, sessions,
+   factions & forces, world, open hooks — each reusing the sidebar icon
+   language and doubling as a `setView()` quick-jump, with the campaign
+   edit cards kept intact below.)**
 3. Character sheets rebuilt as expandable panels with remembered state;
    selection expander grids for choices.
 4. Global quick search across all catalogs.
