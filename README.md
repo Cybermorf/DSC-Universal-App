@@ -172,7 +172,14 @@ Goal: one canonical data layer, no drift, before any UI work.
    preserved.)**
 6. Dedupe the dice roller (keep CT's), Open5e sync (CT's supersedes both),
    VTT I/O (Foundry/Roll20 — already in CT and Toolkt), custom-content pack
-   I/O (CT's UI + Toolkt's `DSCToolkt-compendium-v2` format).
+   I/O (CT's UI + Toolkt's `DSCToolkt-compendium-v2` format). **(Resolved in
+   commit `0e9f1ab` after a dedupe audit: dice, Open5e sync and VTT I/O are
+   each already single-sourced in the Combat Tracker base (git-blame
+   verified), so only the content-pack path needed work — compendium storage
+   dropped homebrew races/classes/subclasses/feats on every save/load
+   round-trip, and the importer's `window` exposure sat after the IIFE
+   close, silently disabling extensions.js pack imports until the manual
+   import UI ran first.)**
 7. Extend the regression suite to cover sheet mutation, role gating, and the
    storage migration.
 
