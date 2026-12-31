@@ -128,20 +128,11 @@
     if (S.pollTimer) { clearInterval(S.pollTimer); S.pollTimer = null; }
   }
 
-  async function tick() {
-    if (S.state !== 'connected') {
-      if (Date.now() < S.nextTryAt) return;
-      await connect();
-      return;
-    }
-    try {
-      // Ping keeps the peer list fresh.
-      await api('/api/ping?room=' + encodeURIComponent(S.cfg.room), {
-        method: 'POST',
-        body: { clientId: clientId(), name: '', role: typeof window.DSCSyncRole === 'function' ? window.DSCSyncRole() : '' },
-      });
-    } catch (e) { /* ping failure alone shouldn't drop us */ }
-
+  // Pull server state once and apply everything newer. Used by the poll
+  // loop and by pullNow() — callers that need the freshest copy (e.g. the
+  // player's "sync my character" flow) await pullNow() before comparing.
+  async function pullNow() {
+    if (S.state !== 'connected' || !S.cfg) return 0;
     try {
       const st = await api('/api/state?room=' + encodeURIComponent(S.cfg.room) +
         '&since=' + (S.lastSyncAt || 0) + '&clientId=' + clientId());
@@ -159,13 +150,31 @@
       S.peers = Object.values(st.peers || {}).map(p => ({ id: '', name: p.name || '', role: p.role || '' }));
       if (applied > 0 && S.handlers && S.handlers.onApplied) { try { S.handlers.onApplied(); } catch (e) {} }
       notifyStatus();
+      return applied;
     } catch (e) {
       S.state = 'error';
       S.lastError = String(e.message || e);
       S.failCount++;
       S.nextTryAt = Date.now() + RECONNECT_BACKOFF_MS;
       notifyStatus();
+      return 0;
     }
+  }
+
+  async function tick() {
+    if (S.state !== 'connected') {
+      if (Date.now() < S.nextTryAt) return;
+      await connect();
+      return;
+    }
+    try {
+      // Ping keeps the peer list fresh.
+      await api('/api/ping?room=' + encodeURIComponent(S.cfg.room), {
+        method: 'POST',
+        body: { clientId: clientId(), name: '', role: typeof window.DSCSyncRole === 'function' ? window.DSCSyncRole() : '' },
+      });
+    } catch (e) { /* ping failure alone shouldn't drop us */ }
+    await pullNow();
   }
 
   // ─── Apply (delegated to app handlers) ────────────────────────────────────
@@ -373,6 +382,6 @@
   window.DSCSync = {
     init, setHandlers, connect, disconnect, configure,
     status, onStatusChange, isActive,
-    queueState, pushNow, relayAction, resetRoom, buildPlayerLink,
+    queueState, pushNow, pullNow, relayAction, resetRoom, buildPlayerLink,
   };
 })();

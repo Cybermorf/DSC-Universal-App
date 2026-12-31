@@ -11704,15 +11704,25 @@ ${noteRows}
             return false;
           }
         }
-        // Player app: first complete save locks the sheet (DM-only identity edits after)
-        if (isPlayerApp() && !data.playerSheetLocked && !ch.playerSheetLocked) {
-          const ok = window.confirm(
-            'Lock this character sheet?\n\nAfter you confirm, the Player app can only change:\n• Equipment & inventory\n• HP / conditions\n• Level Up & multiclass levels\n• Unclaimed ASI / Feat slots\n\nRace, base ability scores, background, and free feat picks become DM-only.\n\nOK = Save & lock\nCancel = Go back and keep editing'
-          );
-          if (!ok) return false;
-          data.playerSheetLocked = true;
-          data.sheetLocked = true;
+        // Player app: first complete save locks the sheet (DM-only identity edits after).
+        // A DM remote unlock (dmEditUnlocked) keeps the sheet editable for one
+        // edit session; the next full save re-locks it automatically.
+        if (isPlayerApp() && (ch.dmEditUnlocked || (!data.playerSheetLocked && !ch.playerSheetLocked))) {
+          if (ch.dmEditUnlocked) {
+            data.playerSheetLocked = true;
+            data.sheetLocked = true;
+            data.dmEditUnlocked = false;
+          } else {
+            const ok = window.confirm(
+              'Lock this character sheet?\n\nAfter you confirm, the Player app can only change:\n• Equipment & inventory\n• HP / conditions\n• Level Up & multiclass levels\n• Unclaimed ASI / Feat slots\n\nRace, base ability scores, background, and free feat picks become DM-only.\n\nOK = Save & lock\nCancel = Go back and keep editing'
+            );
+            if (!ok) return false;
+            data.playerSheetLocked = true;
+            data.sheetLocked = true;
+          }
         }
+        // Stamp the copy so roster sync can tell which version is most recent.
+        data.updatedAt = Date.now();
 
         if (playerStoreMode) {
           const store = getPlayerChars();
@@ -21682,6 +21692,27 @@ function renderUmbrarians() {
       try { applyDaMapUpdate(msg); } catch (e) { console.warn('da-map-update', e); }
       return;
     }
+    if (msg.type === 'player-sheet-unlock' || msg.type === 'player-sheet-lock') {
+      // DM remote sheet control — players apply it to their roster copies.
+      if (player) { try { applyPlayerSheetLockAction(msg); } catch (e) { console.warn('sheet-lock', e); } }
+      return;
+    }
+  }
+
+  // Applies a DM unlock/lock to every roster character: unlock clears the
+  // sheet locks and marks dmEditUnlocked so the player can edit the full
+  // sheet until their next save re-locks it; lock takes the edit back.
+  function applyPlayerSheetLockAction(msg) {
+    const camp = (state.campaigns || []).find(x => x.id === state.activeCampaignId) || (state.campaigns || [])[0];
+    if (!camp || !Array.isArray(camp.party) || !camp.party.length) return;
+    const unlock = msg.type === 'player-sheet-unlock';
+    camp.party.forEach(ch => {
+      if (unlock) { ch.playerSheetLocked = false; ch.sheetLocked = false; ch.dmEditUnlocked = true; }
+      else { ch.playerSheetLocked = true; ch.sheetLocked = true; ch.dmEditUnlocked = false; }
+    });
+    save();
+    try { refreshSyncViews(); } catch (e) {}
+    toast(unlock ? 'DM unlocked sheet editing — full sheet editable until your next save' : 'DM re-locked your sheet');
   }
 
   function refreshSyncViews() {
@@ -21802,6 +21833,32 @@ function renderUmbrarians() {
     }
     if (copyCmdBtn) copyCmdBtn.addEventListener('click', () => copyText('#sync-cmd'));
     if (copyLinkBtn) copyLinkBtn.addEventListener('click', () => copyText('#sync-player-link'));
+    // Remote sheet control: apply to the local roster now, relay the same
+    // action so every connected player applies it too.
+    const unlockBtn = $('#sync-unlock-btn');
+    const relockBtn = $('#sync-relock-btn');
+    const lockStatus = $('#sync-sheet-lock-status');
+    function sheetLockControl(unlock) {
+      if (!(window.DSCSync && typeof window.DSCSync.isActive === 'function' && window.DSCSync.isActive())) {
+        toast('Connect to the session first — nothing to relay');
+        return;
+      }
+      const camp = (state.campaigns || []).find(x => x.id === state.activeCampaignId) || (state.campaigns || [])[0];
+      if (!camp || !Array.isArray(camp.party) || !camp.party.length) { toast('No roster characters to change'); return; }
+      camp.party.forEach(ch => {
+        if (unlock) { ch.playerSheetLocked = false; ch.sheetLocked = false; ch.dmEditUnlocked = true; }
+        else { ch.playerSheetLocked = true; ch.sheetLocked = true; ch.dmEditUnlocked = false; }
+      });
+      save();
+      try { refreshSyncViews(); } catch (e) {}
+      try { window.DSCSync.relayAction({ type: unlock ? 'player-sheet-unlock' : 'player-sheet-lock' }); } catch (e) {}
+      if (lockStatus) lockStatus.textContent = unlock
+        ? 'Players can edit full sheets until their next save re-locks.'
+        : 'Player sheets are locked again.';
+      toast(unlock ? 'Player sheet edits unlocked' : 'Player sheets re-locked');
+    }
+    if (unlockBtn) unlockBtn.addEventListener('click', () => sheetLockControl(true));
+    if (relockBtn) relockBtn.addEventListener('click', () => sheetLockControl(false));
   }
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -22979,11 +23036,39 @@ function escapeHtml(str) {
         `<span class="ph-meta">LEVEL ${lvl} · ${anc} / ${cls}</span>` +
         `</button>`;
     }).join('');
+    refreshPlayerConnectCharOptions();
   }
   function playerHomeSelectedChar() {
     const chars = getPlayerChars();
     const idx = window.__phSelectedIndex;
     return (typeof idx === 'number' && chars[idx]) ? chars[idx] : null;
+  }
+  // Recency of a character copy — sheet saves stamp updatedAt (ms epoch or
+  // ISO string depending on age), so compare defensively.
+  function charUpdatedMs(ch) {
+    if (!ch) return 0;
+    const v = ch.updatedAt;
+    if (typeof v === 'number' && v > 0) return v;
+    if (typeof v === 'string') {
+      const t = Date.parse(v);
+      return isNaN(t) ? 0 : t;
+    }
+    return 0;
+  }
+  function refreshPlayerConnectCharOptions() {
+    const sel = $('#pconn-char');
+    if (!sel) return;
+    const chars = getPlayerChars();
+    if (!chars.length) {
+      sel.innerHTML = '<option value="" selected>No characters yet — build one on START first</option>';
+      return;
+    }
+    sel.innerHTML = chars.map((ch, i) => {
+      const name = escapeHtml(ch.name || 'Unnamed');
+      const lvl = (typeof totalCharacterLevel === 'function') ? (totalCharacterLevel(ch) || ch.level || 1) : (ch.level || 1);
+      const cls = escapeHtml((typeof primaryClassName === 'function' ? primaryClassName(ch) : '') || ch.class || 'Adventurer');
+      return `<option value="${i}">${name} — Lv ${lvl} ${cls}</option>`;
+    }).join('');
   }
   function refreshPlayerConnectStatus(st) {
     const dot = $('#pconn-status-dot');
@@ -23058,6 +23143,56 @@ function escapeHtml(str) {
       await window.DSCSync.pushNow();
       refreshPlayerConnectStatus(window.DSCSync.status());
       toast('Pushed local changes');
+    });
+    // Character roster sync: the character usually already exists on the DM
+    // side, so pull the freshest server state first and let the most recently
+    // updated copy win — the player's newer sheet updates the roster, a newer
+    // DM edit updates the player's local copy.
+    refreshPlayerConnectCharOptions();
+    bind('#pconn-syncchar-btn', async () => {
+      const sel = $('#pconn-char');
+      const chars = getPlayerChars();
+      const idx = parseInt((sel || {}).value, 10);
+      const ch = (typeof idx === 'number' && chars[idx]) ? chars[idx] : null;
+      const stEl = $('#pconn-char-status');
+      if (!ch) { toast('Create a character first (START tab)'); return; }
+      if (!(window.DSCSync && typeof window.DSCSync.isActive === 'function' && window.DSCSync.isActive())) {
+        toast('Connect to the DM server first — sync is required');
+        if (stEl) stEl.textContent = 'Connect to the DM server first, then send your latest copy.';
+        return;
+      }
+      try { await window.DSCSync.pullNow(); } catch (e) {}
+      const camp = (state.campaigns || []).find(x => x.id === state.activeCampaignId) || (state.campaigns || [])[0];
+      if (!camp) { toast('No campaign on the server yet — ask the DM to create one'); return; }
+      if (!Array.isArray(camp.party)) camp.party = [];
+      const match = camp.party.find(p =>
+        (ch.characterId && p.characterId === ch.characterId) ||
+        (ch.id && p.id === ch.id) ||
+        (ch.name && String(p.name || '').trim().toLowerCase() === String(ch.name).trim().toLowerCase()));
+      const mineMs = charUpdatedMs(ch);
+      if (!match) {
+        camp.party.push({ ...ch, characterId: ch.characterId || ch.id || uid() });
+        if (stEl) stEl.textContent = 'Added "' + (ch.name || 'character') + '" to the DM roster.';
+        toast('Character added to roster');
+      } else if (mineMs > charUpdatedMs(match)) {
+        Object.assign(match, ch);
+        if (stEl) stEl.textContent = 'Your copy is the most recent — the DM roster was updated from it.';
+        toast('Roster updated from your latest copy');
+      } else if (charUpdatedMs(match) > mineMs) {
+        Object.assign(ch, match);
+        const at = chars.indexOf(ch);
+        if (at !== -1) chars[at] = ch;
+        savePlayerChars(chars);
+        try { renderPlayerHome(); } catch (e) {}
+        if (stEl) stEl.textContent = 'The DM copy is the most recent — your local sheet was updated from it.';
+        toast("Sheet updated from the DM's latest copy");
+      } else {
+        if (stEl) stEl.textContent = 'Both copies are the same age — nothing to sync.';
+        toast('Already in sync');
+      }
+      save();
+      try { await window.DSCSync.pushNow(); } catch (e) {}
+      refreshPlayerConnectStatus(window.DSCSync.status());
     });
     // The "Enter map" button (and the player-landing button) call
     // window.__joinBattleMap, which index.html's inline script already

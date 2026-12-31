@@ -100,6 +100,13 @@
           if (inp) inp.focus();
           return;
         }
+        // Sync is required for joining: the roster and map must agree before
+        // a player token exists, so refuse when the sync client is present
+        // but not connected. (No sync client at all — nothing to check.)
+        if (window.DSCSync && typeof window.DSCSync.isActive === 'function' && !window.DSCSync.isActive()) {
+          if (err) err.textContent = 'Sync is required to join — connect to your DM server first (Server login card), then enter the map.';
+          return;
+        }
         if (err) err.textContent = 'Opening mapβ€¦';
         var url = new URL(window.location.href);
         url.searchParams.set('role', 'player');
@@ -642,6 +649,16 @@
         </div>
 
         <div class="card sync-card">
+          <h3>Player sheet control</h3>
+          <p class="muted small">Players lock their sheet after the first full save — race, abilities and background become DM-only. Unlock lets a player edit the full sheet again (their next save re-locks it); re-lock takes the edit back. Applies to the whole roster and reaches every connected player.</p>
+          <div class="sync-btn-row">
+            <button id="sync-unlock-btn" class="btn secondary" title="Relay an unlock to all connected players — full sheet editing allowed until their next save.">Unlock player sheet edits</button>
+            <button id="sync-relock-btn" class="btn">Re-lock player sheets</button>
+          </div>
+          <p class="muted small" id="sync-sheet-lock-status">Relayed to connected players when a session is live.</p>
+        </div>
+
+        <div class="card sync-card">
           <h3>Run a local server</h3>
           <p class="muted small">From the app folder, in a terminal. The server prints a ready-to-paste player link; add <code>--tunnel</code> to expose it beyond your local network via a Cloudflare tunnel.</p>
           <pre class="sync-cmd" id="sync-cmd">node server/sync-server.cjs --room MYROOM</pre>
@@ -714,6 +731,12 @@
               <button id="pconn-disconnect-btn" class="btn">Disconnect</button>
               <button id="pconn-push-btn" class="btn">Push now</button>
             </div>
+            <label for="pconn-char">Sync your character</label>
+            <select id="pconn-char"></select>
+            <div class="sync-btn-row">
+              <button id="pconn-syncchar-btn" class="btn secondary" title="Pulls the DM's copy, then the most recently updated version of this character wins.">Send latest copy to roster</button>
+            </div>
+            <p class="muted small" id="pconn-char-status">Connect first — the DM's copy of the character is compared with yours and the most recent version wins.</p>
           </div>
           <div class="card sync-card">
             <h3>Join battle map</h3>
