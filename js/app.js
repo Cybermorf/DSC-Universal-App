@@ -21560,6 +21560,88 @@ function renderUmbrarians() {
     try { renderDiceHistory(); } catch (e) {}
   }
 
+  // ── Dungeon Alchemist live sync (Phase 4) ───────────────────────────────
+  // The sync server (--watch <dir>) copies DA exports into its /files/ store
+  // and relays a da-map-update action. Every client (DM and players alike —
+  // both need the map) fetches the file and hot-swaps the battle map.
+  // UVTT replaces artwork + grid + walls + lights; images replace artwork
+  // only. The server dedupes by content hash, and sync.js's action
+  // high-water prevents replay, so each export applies exactly once.
+  async function applyDaMapUpdate(msg) {
+    const st = (window.DSCSync && window.DSCSync.status()) || null;
+    const base = st && st.url ? String(st.url).replace(/\/+$/, '') : '';
+    if (!base) { toast('DA map update received but no sync server'); return; }
+    const name = String(msg.file || '');
+    if (!name || /[\\/:*?"<>|]/.test(name)) return;
+    // Hash-level idempotence across page reloads (cheap belt-and-braces).
+    if (window.__daApplied && window.__daApplied[name] === msg.hash) return;
+    let res;
+    try { res = await fetch(base + '/files/' + encodeURIComponent(name), { cache: 'no-store' }); }
+    catch (e) { console.warn('da-map-update fetch failed', e); return; }
+    if (!res.ok) { console.warn('da-map-update: server returned ' + res.status); return; }
+    try { ensureCombatWorkspace(); } catch (e) {}
+    const map = getCombatMap();
+    if (!map) { toast('DA map update arrived but no combat workspace'); return; }
+    const prevW = map._fitSrcW || map.width || 0;
+    const prevH = map._fitSrcH || map.height || 0;
+    if (msg.kind === 'mapdata') {
+      const text = await res.text();
+      const parsed = parseUvttFile(text);
+      if (map.videoObjectUrl && String(map.videoObjectUrl).startsWith('blob:')) {
+        try { URL.revokeObjectURL(map.videoObjectUrl); } catch (e) {}
+      }
+      map.videoObjectUrl = null;
+      map.mediaType = 'image';
+      if (parsed.imageDataUrl) {
+        const dim = await measureImageDataUrl(parsed.imageDataUrl);
+        if (dim) { adjustTokensForNewMap(map, prevW, prevH, dim.w, dim.h); map.width = dim.w; map.height = dim.h; }
+        map.imageDataUrl = parsed.imageDataUrl;
+      } else {
+        toast('DA UVTT has no image — artwork unchanged');
+      }
+      map.gridSize = parsed.gridSize || map.gridSize || 70;
+      map.walls = parsed.walls || [];
+      map.lights = parsed.lights || [];
+      map.tokens = map.tokens || {};
+      map.aoe = null;
+      map._fitSrcW = null; map._fitSrcH = null; map.scale = null;
+      const gs = document.getElementById('map-grid-size');
+      if (gs) gs.value = String(map.gridSize);
+    } else {
+      const blob = await res.blob();
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(new Error('read failed'));
+        r.readAsDataURL(blob);
+      });
+      if (map.videoObjectUrl && String(map.videoObjectUrl).startsWith('blob:')) {
+        try { URL.revokeObjectURL(map.videoObjectUrl); } catch (e) {}
+      }
+      map.videoObjectUrl = null;
+      map.mediaType = 'image';
+      const dim = await measureImageDataUrl(dataUrl);
+      if (dim) { adjustTokensForNewMap(map, prevW, prevH, dim.w, dim.h); map.width = dim.w; map.height = dim.h; }
+      map.imageDataUrl = dataUrl;
+      map.hasImageInIdb = false;
+      map.tokens = map.tokens || {};
+      map.walls = map.walls || [];
+      map.aoe = null;
+      map._fitSrcW = null; map._fitSrcH = null; map.scale = null;
+      const img = new Image();
+      img.onload = () => { window.__mapStaticImg = img; try { paintMapFrame(); } catch (e) {} };
+      img.src = dataUrl;
+      window.__mapStaticImg = img;
+    }
+    try { save(); } catch (e) { console.warn(e); }
+    try { if (typeof persistMapMediaToIdb === 'function') persistMapMediaToIdb(); } catch (e) {}
+    try { renderBattleMap(); } catch (e) {}
+    try { bindMapCanvasInteractions(false); } catch (e) {}
+    window.__daApplied = window.__daApplied || {};
+    window.__daApplied[name] = msg.hash;
+    toast('DA map updated: ' + (msg.source || msg.file));
+  }
+
   function dispatchSyncAction(msg) {
     // Same role gating as the BroadcastChannel dispatcher in bindVttSync().
     const myId = window.__vttClientId;
@@ -21572,6 +21654,11 @@ function renderUmbrarians() {
     if (msg.type === 'vtt-state') {
       if (!player && msg.from === 'player') { applyPlayerCombatPatch(msg); return; }
       if (player && msg.from !== 'player') { applyVttStateMessage(msg); return; }
+    }
+    if (msg.type === 'da-map-update') {
+      // Live DA sync applies to DM and players alike — both need the map.
+      try { applyDaMapUpdate(msg); } catch (e) { console.warn('da-map-update', e); }
+      return;
     }
   }
 
