@@ -4660,3 +4660,76 @@ body.map-popout.vtt-player #map-init-strip {
   white-space: pre-wrap; word-break: break-all; overflow-wrap: anywhere;
 }
 .player-sync-status { margin-top: 0.6rem; color: var(--text-muted); }
+
+/* ═══════════ DM top tab bar (replaces the sidebar nav) ═══════════
+   The DM surface mirrors the Player Companion: one wrapping strip of
+   tabs under the header instead of the 220px sidebar. The sidebar
+   element stays in the DOM (popout/player clients strip or hide it by
+   id) but carries no nav. Scoped off in player mode, map popouts and
+   the VTT client shell, which keep their own chrome. */
+.app-tabs { display: none; }
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) .app-tabs {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  padding: 0.35rem 0.9rem;
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+.app-tabs .nav-item {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0.55rem 0.85rem;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 0.8rem var(--font);
+  letter-spacing: 0.04em;
+  text-align: center;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.app-tabs .nav-item:hover:not(:disabled) { color: var(--text-bright); background: var(--bg-hover); }
+.app-tabs .nav-item.active {
+  color: var(--text-bright);
+  border-bottom-color: var(--accent);
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+.app-tabs .nav-item:disabled { opacity: 0.4; cursor: not-allowed; }
+.app-tabs-spacer { flex: 1 1 auto; min-width: 0.5rem; }
+.app-tabs .text-btn { padding: 0.4rem 0.7rem; font-size: 0.78rem; }
+
+/* Combat-tracker grid in DM mode: header / tabs / main, no sidebar column.
+   !important + extra :not() specificity beats the force-visible sidebar
+   rules above. */
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) #app {
+  grid-template-columns: 1fr !important;
+  grid-template-rows: var(--header-h) auto minmax(0, 1fr) !important;
+}
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) .sidebar {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  pointer-events: none !important;
+}
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) .main-content,
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) #main {
+  grid-column: 1;
+  grid-row: 3;
+  max-width: none;
+}
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) #sidebar-collapse-btn,
+body[data-app="combat-tracker"]:not(.dsc-app-player):not(.vtt-player):not(.map-popout) #menu-toggle {
+  display: none !important;
+}
