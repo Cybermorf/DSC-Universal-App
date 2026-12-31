@@ -131,11 +131,19 @@
   // Pull server state once and apply everything newer. Used by the poll
   // loop and by pullNow() — callers that need the freshest copy (e.g. the
   // player's "sync my character" flow) await pullNow() before comparing.
+  //
+  // Fetch with since=0 on purpose: the server filters campaign docs by
+  // updatedAt, and connect() seeds the high-water at session time — so a
+  // late joiner polling with since=<now> would never see documents the DM
+  // pushed before it connected (the "join an in-progress session" case).
+  // Staleness is deduplicated client-side instead: applyDoc() skips docs
+  // whose stamp we already applied, and the action loop skips messages at
+  // or below lastActionAt.
   async function pullNow() {
     if (S.state !== 'connected' || !S.cfg) return 0;
     try {
       const st = await api('/api/state?room=' + encodeURIComponent(S.cfg.room) +
-        '&since=' + (S.lastSyncAt || 0) + '&clientId=' + clientId());
+        '&since=0&clientId=' + clientId());
       if (st.serverTime) S.lastSyncAt = Math.max(S.lastSyncAt, st.serverTime);
       let applied = 0;
       for (const doc of st.campaigns || []) applied += applyDoc('campaigns', doc);
