@@ -21,7 +21,7 @@
           '#menu-toggle', '.menu-toggle', 'button[aria-label="Menu"]', 'button[title="Menu"]',
           '#sidebar-collapse-btn', '.sidebar-collapse-btn',
           '#sidebar', '.sidebar', 'aside.sidebar',
-          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes', '#view-party', '#view-factions', '#view-forces', '#view-notes',
+          '#view-combat', '#view-tools', '#view-campaigns', '#view-bestiary', '#view-umbrarians', '#view-dsc-classes', '#view-party', '#view-factions', '#view-forces', '#view-notes', '#view-sync',
           '.app-header', 'header.app-header', 'header',
           '.header-left', '.header-right', '#dice-toggle', '#dice-panel', '.dice-panel',
           '#view-map .view-header', '.view-desc', 'nav', '.app-nav',
@@ -206,6 +206,10 @@
         <button class="nav-item" data-view="notes">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
           Notes
+        </button>
+        <button class="nav-item" data-view="sync">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+          Sync
         </button>
         <button class="nav-item" data-view="tools">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
@@ -641,7 +645,53 @@
               <strong class="small" style="color:var(--accent)">Combat Log</strong>
               <div id="player-shared-log" class="combat-shared-log"></div>
             </div>
+            <p class="muted small player-sync-status" id="player-sync-status"></p>
           </aside>
+        </div>
+      </section>
+
+      <section id="view-sync" class="view">
+        <div class="view-header">
+          <h1>Session Sync</h1>
+        </div>
+        <p class="view-desc">Keep campaigns, dice rolls and live combat in step across devices. Works without a server too — same-browser sync stays active either way.</p>
+
+        <div class="card sync-card">
+          <div class="sync-status-row">
+            <span class="sync-status-dot sync-dot-off" id="sync-status-dot"></span>
+            <span class="sync-status-text" id="sync-status-text">Not connected — same-browser sync still works.</span>
+          </div>
+          <div class="sync-stat-grid">
+            <div><span class="sync-stat-label">Peers online</span><span id="sync-peers">0</span></div>
+            <div><span class="sync-stat-label">Pending pushes</span><span id="sync-pending">0</span></div>
+            <div><span class="sync-stat-label">Last sync</span><span id="sync-last">—</span></div>
+          </div>
+          <label for="sync-url">Server URL</label>
+          <input id="sync-url" type="text" placeholder="http://127.0.0.1:8787 or https://…trycloudflare.com" autocomplete="off" />
+          <label for="sync-room">Room code</label>
+          <input id="sync-room" type="text" maxlength="8" placeholder="e.g. JGLE3E" style="text-transform:uppercase" autocomplete="off" />
+          <label for="sync-key">Sync key</label>
+          <input id="sync-key" type="password" placeholder="Leave blank to create a new room key" autocomplete="off" />
+          <div class="sync-btn-row">
+            <button id="sync-connect-btn" class="btn primary">Connect</button>
+            <button id="sync-disconnect-btn" class="btn">Disconnect</button>
+            <button id="sync-push-btn" class="btn">Push now</button>
+            <button id="sync-reset-btn" class="btn danger">Reset room</button>
+          </div>
+        </div>
+
+        <div class="card sync-card">
+          <h3>Run a local server</h3>
+          <p class="muted small">From the app folder, in a terminal. The server prints a ready-to-paste player link; add <code>--tunnel</code> to expose it beyond your local network via a Cloudflare tunnel.</p>
+          <pre class="sync-cmd" id="sync-cmd">node server/sync-server.cjs --room MYROOM</pre>
+          <div class="sync-btn-row">
+            <button id="sync-copy-cmd-btn" class="btn">Copy command</button>
+          </div>
+          <h3>Player link</h3>
+          <pre class="sync-cmd" id="sync-player-link">Fill in the fields above first.</pre>
+          <div class="sync-btn-row">
+            <button id="sync-copy-link-btn" class="btn">Copy player link</button>
+          </div>
         </div>
       </section>
 
@@ -770,6 +820,7 @@
   <script src="core/js/class-features-data.js"></script>
   <script src="core/js/vtt-data.js"></script>
   <script>window.DSC_APP_MODE="dm";</script>
+  <script src="js/sync.js"></script>
   <script src="js/app.js"></script>
   <script src="core/js/economy-fix.js"></script>
   <script src="core/js/extensions.js"></script>

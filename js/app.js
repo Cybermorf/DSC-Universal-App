@@ -1999,6 +1999,13 @@ function requestMapVideoFromPeers() {
           };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       try { backupRosterLite(); } catch (e) {}
+      // Phase 3: queue a sync push for what just changed (skipped while a
+      // remote apply is in flight, so applied docs never echo back).
+      try {
+        if (!window.__syncApplying && window.DSCSync && window.DSCSync.isActive()) {
+          window.DSCSync.queueState({ campaigns: payload.campaigns || [], diceHistory: (payload.diceHistory || []).slice(0, 60) });
+        }
+      } catch (e) {}
     } catch (e) {
       console.warn('save failed', e);
       try { backupRosterLite(); } catch (e2) {}
@@ -2303,7 +2310,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes', 'sync'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -2349,6 +2356,7 @@ function requestMapVideoFromPeers() {
     else if (viewName === 'factions') renderFactions();
     else if (viewName === 'forces') renderForces();
     else if (viewName === 'notes') renderNotes();
+    else if (viewName === 'sync') renderSyncPanel();
   }
 
   function updateNavEnabled() {
@@ -21495,6 +21503,196 @@ function renderUmbrarians() {
     reader.readAsText(file);
   }
 
+  // ─── Phase 3: session sync (js/sync.js) app-side handlers + panel ────────
+  function syncHandlers() {
+    window.DSCSyncRole = function () {
+      try { return (typeof isPlayerRole === 'function' && isPlayerRole()) ? 'player' : 'dm'; } catch (e) { return 'dm'; }
+    };
+    return {
+      isPlayer: () => (typeof isPlayerRole === 'function' && isPlayerRole()) === true,
+      clientId: () => window.__vttClientId || '',
+      getSnapshot: () => ({ campaigns: (state.campaigns || []).slice(), diceHistory: (state.diceHistory || []).slice(0, 60) }),
+      applyCampaignDoc: applyCampaignDocSync,
+      applyDiceDoc: applyDiceDocSync,
+      dispatchAction: dispatchSyncAction,
+      onApplied: refreshSyncViews,
+    };
+  }
+
+  function applyCampaignDocSync(doc) {
+    const incoming = doc.data || {};
+    const list = state.campaigns || [];
+    const idx = list.findIndex(c => c && String(c.id) === String(doc.id));
+    window.__syncApplying = true;
+    try {
+      if (idx === -1) {
+        list.push(ensureCampaignShape(incoming));
+      } else {
+        const cur = list[idx];
+        const localMap = cur.combatMap || {};
+        // Map image/video live in IndexedDB, never on the wire — keep local.
+        const merged = ensureCampaignShape(Object.assign({}, incoming));
+        if (merged.combatMap) {
+          if (localMap.imageDataUrl && !merged.combatMap.imageDataUrl) merged.combatMap.imageDataUrl = localMap.imageDataUrl;
+          if (localMap.videoObjectUrl && !merged.combatMap.videoObjectUrl) merged.combatMap.videoObjectUrl = localMap.videoObjectUrl;
+          if (localMap.mediaType && !merged.combatMap.mediaType) merged.combatMap.mediaType = localMap.mediaType;
+        }
+        list[idx] = merged;
+      }
+    } finally {
+      window.__syncApplying = false;
+    }
+    save();
+  }
+
+  function applyDiceDocSync(doc) {
+    const entry = doc.data;
+    if (!entry || typeof entry !== 'object') return;
+    const dup = (state.diceHistory || []).some(x => JSON.stringify(x) === JSON.stringify(entry));
+    if (dup) return;
+    window.__syncApplying = true;
+    try {
+      state.diceHistory = [entry].concat(state.diceHistory || []).slice(0, 60);
+    } finally {
+      window.__syncApplying = false;
+    }
+    save();
+    try { renderDiceHistory(); } catch (e) {}
+  }
+
+  function dispatchSyncAction(msg) {
+    // Same role gating as the BroadcastChannel dispatcher in bindVttSync().
+    const myId = window.__vttClientId;
+    if (msg.clientId && msg.clientId === myId) return;
+    const player = (typeof isPlayerRole === 'function' && isPlayerRole()) === true;
+    if (msg.type === 'vtt-player-action') {
+      if (!player) applyPlayerActionMessage(msg);
+      return;
+    }
+    if (msg.type === 'vtt-state') {
+      if (!player && msg.from === 'player') { applyPlayerCombatPatch(msg); return; }
+      if (player && msg.from !== 'player') { applyVttStateMessage(msg); return; }
+    }
+  }
+
+  function refreshSyncViews() {
+    const active = document.querySelector('.view.active');
+    if (!active || !active.id) return;
+    const renderers = {
+      'view-campaigns': renderCampaigns, 'view-party': renderParty, 'view-sessions': renderSessions,
+      'view-overview': renderOverview, 'view-factions': renderFactions, 'view-forces': renderForces,
+      'view-notes': renderNotes, 'view-combat': renderCombat,
+    };
+    const fn = renderers[active.id];
+    if (typeof fn === 'function') { try { fn(); } catch (e) {} }
+  }
+
+  function refreshSyncStatus(st) {
+    const dot = $('#sync-status-dot');
+    const text = $('#sync-status-text');
+    if (dot && text) {
+      const cls = st.state === 'connected' ? 'sync-dot-on' : (st.state === 'connecting' ? 'sync-dot-wait' : 'sync-dot-off');
+      dot.className = 'sync-status-dot ' + cls;
+      const parts = [];
+      if (st.state === 'connected') {
+        parts.push('Connected to ' + (st.room || '?') + ' · ' + st.url);
+        if (st.peers.length) parts.push(st.peers.map(p => p.name || p.role || 'peer').filter(Boolean).join(', ') + ' online');
+      } else if (st.state === 'connecting') parts.push('Connecting…');
+      else if (st.state === 'error') parts.push('Offline — ' + (st.lastError || 'server unreachable'));
+      else parts.push('Not connected — same-browser sync still works.');
+      text.textContent = parts.join(' · ');
+      const last = $('#sync-last');
+      if (last) last.textContent = st.lastSyncAt ? new Date(st.lastSyncAt).toLocaleString() : '—';
+      const pend = $('#sync-pending');
+      if (pend) pend.textContent = st.pending ? String(st.pending) : '0';
+      const peers = $('#sync-peers');
+      if (peers) peers.textContent = st.peers.length ? String(st.peers.length) : '0';
+    }
+    const pline = $('#player-sync-status');
+    if (pline) {
+      pline.textContent = st.state === 'connected'
+        ? 'Synced to room ' + (st.room || '?') + (st.peers.length ? ' · DM online' : '')
+        : 'No sync server — same-browser map only.';
+    }
+  }
+
+  function renderSyncPanel() {
+    const st = window.DSCSync ? window.DSCSync.status() : { state: 'idle', url: '', room: '' };
+    const urlIn = $('#sync-url');
+    const roomIn = $('#sync-room');
+    const keyIn = $('#sync-key');
+    if (urlIn && !urlIn.value) urlIn.value = st.url || '';
+    if (roomIn && !roomIn.value) {
+      roomIn.value = st.room || (getVttRoomCode() || '').toUpperCase() || '';
+    }
+    if (keyIn && !keyIn.value) keyIn.value = st.hasKey ? '' : '';
+    const cmd = $('#sync-cmd');
+    if (cmd) {
+      const room = (roomIn && roomIn.value.trim()) || 'MYROOM';
+      cmd.textContent = 'node server/sync-server.cjs --room ' + room.toUpperCase();
+    }
+    const link = $('#sync-player-link');
+    if (link && window.DSCSync) {
+      try { link.textContent = window.DSCSync.buildPlayerLink(); } catch (e) { link.textContent = ''; }
+    }
+    refreshSyncStatus(st);
+  }
+
+  function wireSyncPanel() {
+    if (window.__syncPanelWired) return;
+    window.__syncPanelWired = true;
+    const connectBtn = $('#sync-connect-btn');
+    const disconnectBtn = $('#sync-disconnect-btn');
+    const pushBtn = $('#sync-push-btn');
+    const resetBtn = $('#sync-reset-btn');
+    const copyCmdBtn = $('#sync-copy-cmd-btn');
+    const copyLinkBtn = $('#sync-copy-link-btn');
+    if (connectBtn) connectBtn.addEventListener('click', async () => {
+      const url = ($('#sync-url') || {}).value || '';
+      const room = ($('#sync-room') || {}).value || '';
+      const key = ($('#sync-key') || {}).value || '';
+      if (!url.trim() || !room.trim()) { toast('Enter the server URL and a room code'); return; }
+      toast('Connecting…');
+      const ok = await window.DSCSync.configure(url.trim(), room.trim().toUpperCase(), key.trim());
+      refreshSyncStatus(window.DSCSync.status());
+      toast(ok ? 'Sync connected' : 'Could not connect — check URL/room/key');
+    });
+    if (disconnectBtn) disconnectBtn.addEventListener('click', () => {
+      window.DSCSync.disconnect();
+      refreshSyncStatus(window.DSCSync.status());
+      toast('Sync disconnected');
+    });
+    if (pushBtn) pushBtn.addEventListener('click', async () => {
+      await window.DSCSync.pushNow();
+      refreshSyncStatus(window.DSCSync.status());
+      toast('Pushed local changes');
+    });
+    if (resetBtn) resetBtn.addEventListener('click', () => {
+      openModal({
+        title: 'Reset sync room?',
+        bodyHtml: '<p>This clears all synced campaigns, dice history and relayed actions on the server for this room. Your local data is not touched.</p>',
+        confirmText: 'Reset room',
+        cancelText: 'Cancel',
+        onConfirm: async () => {
+          try { await window.DSCSync.resetRoom(); } catch (e) { toast('Reset failed: ' + (e.message || e)); return false; }
+          refreshSyncStatus(window.DSCSync.status());
+          toast('Room reset');
+          return true;
+        },
+      });
+    });
+    function copyText(sel) {
+      const el = $(sel);
+      const txt = el ? (el.textContent || '').trim() : '';
+      if (!txt) { toast('Nothing to copy yet'); return; }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => toast('Copied')).catch(() => toast('Copy failed'));
+      } else toast('Clipboard unavailable here');
+    }
+    if (copyCmdBtn) copyCmdBtn.addEventListener('click', () => copyText('#sync-cmd'));
+    if (copyLinkBtn) copyLinkBtn.addEventListener('click', () => copyText('#sync-player-link'));
+  }
+
   // ─── Helpers ─────────────────────────────────────────────────────────────
   
   /** Safe rich text: newlines + **bold** + *italic* without full HTML inject */
@@ -21542,6 +21740,16 @@ function escapeHtml(str) {
       }
     } catch (e) {}
     try { bindVttSync(); } catch (e) { console.warn('bindVttSync', e); }
+    // Phase 3 sync: register app-side handlers, then let the client connect
+    // (URL join links or persisted Sync panel config). Silent no-op if absent.
+    try {
+      if (window.DSCSync) {
+        window.DSCSync.setHandlers(syncHandlers());
+        window.DSCSync.init();
+        window.DSCSync.onStatusChange(refreshSyncStatus);
+      }
+    } catch (e) { console.warn('sync init', e); }
+    try { wireSyncPanel(); } catch (e) { console.warn('wireSyncPanel', e); }
     try { wireVttRoomUi(); } catch (e) { console.warn('wireVttRoomUi', e); }
     try { applyPlayerShell(); } catch (e) { console.warn('applyPlayerShell', e); }
     try { applyMapPopoutMode(); } catch (e) {}
@@ -24084,6 +24292,9 @@ function escapeHtml(str) {
         const ch = getVttChannel();
         if (ch) ch.postMessage(payload);
       } catch (e) {}
+      // Phase 3: mirror to the sync server when one is connected (the
+      // same-browser paths above already ran; this is fire-and-forget).
+      try { if (window.DSCSync && window.DSCSync.isActive()) window.DSCSync.relayAction(payload); } catch (e) {}
       // Always push a player combat patch so DM receives HP / economy
       try { syncPlayerCombatToDm(action); } catch (e) { console.warn(e); }
     } catch (e) { console.warn('broadcastPlayerAction', e); }
@@ -24156,6 +24367,8 @@ function escapeHtml(str) {
       try {
         if (window.__mapBc) window.__mapBc.postMessage(lite);
       } catch (e) {}
+      // Phase 3: remote DM receives the same patch through the sync server.
+      try { if (window.DSCSync && window.DSCSync.isActive()) window.DSCSync.relayAction(lite); } catch (e) {}
     } catch (e) { console.warn('syncPlayerCombatToDm', e); }
   }
 
