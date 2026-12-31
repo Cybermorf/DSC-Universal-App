@@ -20996,6 +20996,237 @@ function renderUmbrarians() {
     renderDiceHistory();
   }
 
+  // ─── Quick Search (Ctrl+K) ───────────────────────────────────────────────
+  // Global lookup across every loaded catalog: spells, equipment, feats,
+  // races, classes, subclasses, backgrounds, bestiary, class features.
+  // The index is built lazily on first open (the catalogs are large static
+  // arrays); each entry precomputes a lowercased search blob so per-keystroke
+  // queries are plain indexOf scans.
+
+  let _quickSearchIndex = null;
+
+  function quickSearchIndex() {
+    if (_quickSearchIndex) return _quickSearchIndex;
+    const out = [];
+    const push = (group, name, meta, detail, view) => {
+      const e = { group, name: String(name || ''), meta: String(meta || ''), detail: String(detail || ''), view: view || '' };
+      e.blob = (e.name + ' \u0001 ' + e.meta + ' \u0001 ' + e.detail).toLowerCase();
+      out.push(e);
+    };
+    const safeList = (v) => Array.isArray(v) ? v : [];
+
+    // Spells (PHB/SRD + custom)
+    safeList(window.SPELLS).forEach(s => push('Spells', s.name,
+      `${s.level <= 0 ? 'Cantrip' : 'Level ' + s.level + ' spell'}${s.school && s.school !== '—' ? ' · ' + s.school : ''}${s.source ? ' · ' + s.source : ''}`,
+      `${s.time || ''} ${s.range || ''} ${s.duration || ''} ${s.components || ''} ${s.description || ''}`));
+    safeList(window.CUSTOM_SPELLS).forEach(s => push('Spells', s.name,
+      `${s.level <= 0 ? 'Cantrip' : 'Level ' + s.level + ' spell'}${s.source ? ' · ' + s.source : ''}`,
+      `${s.description || ''}`));
+
+    // Equipment (incl. magic items / potions)
+    safeList(window.EQUIPMENT).forEach(it => push('Equipment', it.name,
+      `${it.category || 'item'}${it.armorType ? ' · ' + it.armorType : ''}${it.cost ? ' · ' + it.cost : ''}${it.source ? ' · ' + it.source : ''}`,
+      `${it.notes || ''}`));
+    safeList(window.CUSTOM_ITEMS).forEach(it => push('Equipment', it.name,
+      `${it.category || 'item'}${it.source ? ' · ' + it.source : ''}`,
+      `${it.notes || ''}`));
+
+    // Feats
+    safeList(window.SRD521_FEATS).forEach(f => push('Feats', f.name,
+      `${f.category || 'feat'}${f.prerequisite ? ' · ' + f.prerequisite : ''}`,
+      safeList(f.benefits).join(' ') || f.text || ''));
+    safeList(window.CUSTOM_FEATS).forEach(f => push('Feats', f.name,
+      `${f.prerequisite || ''}${f.source ? ' · ' + f.source : ''}`,
+      `${f.text || ''}`));
+
+    // Races
+    safeList(window.PHB_RACES).forEach(r => push('Races', r.name,
+      `${r.world || ''}${r.tagline ? ' · ' + r.tagline : ''}`,
+      `${r.short || ''}`));
+    safeList(window.CUSTOM_RACES).forEach(r => push('Races', r.name,
+      `${r.source || ''}${r.size ? ' · ' + r.size : ''}`,
+      `${r.summary || ''} ${safeList(r.traits).map(t => t.name + ': ' + (t.text || '')).join(' ')}`));
+
+    // Classes
+    safeList(window.PHB_CLASSES).forEach(c => push('Classes', c.name,
+      `Hit die ${c.hitDie || '?'}${c.primary ? ' · ' + c.primary : ''}`,
+      `${c.summary || ''} ${c.armor || ''} ${c.weapons || ''}`));
+    safeList(window.CUSTOM_CLASSES).forEach(c => push('Classes', c.name,
+      `${c.source || ''}${c.hitDie ? ' · d' + String(c.hitDie).replace(/^d/, '') : ''}`,
+      `${c.summary || ''}`));
+
+    // Subclasses
+    safeList(window.CUSTOM_SUBCLASSES).forEach(s => push('Subclasses', s.name,
+      `${s.parentClass || ''}${s.source ? ' · ' + s.source : ''}`,
+      `${s.summary || ''} ${safeList(s.features).map(f => `${f.name} (L${f.lvl}): ${f.text || ''}`).join(' ')}`));
+
+    // Backgrounds
+    safeList(window.CUSTOM_BACKGROUNDS).forEach(b => push('Backgrounds', b.name,
+      `${b.source || ''}${b.feature ? ' · ' + b.feature : ''}`,
+      `${b.featureText || ''}`));
+
+    // Bestiary (custom world creatures) — jumps to the Bestiary view
+    safeList(window.BESTIARY_DATA).forEach(b => push('Bestiary', b.n,
+      `CR ${b.cr ?? '?'} · AC ${b.ac ?? '?'} · HP ${b.hp ?? '?'} · ${b.classif || ''}`,
+      `${b.w || ''} ${b.o || ''} ${b.desc || ''} ${b.eco || ''} ${b.people || ''} ${b.run || ''} ${b.seeds || ''}`,
+      'bestiary'));
+
+    // Class-feature mechanics registry (tracker-enforced rules) — jumps to DSC Classes
+    const mech = window.CLASS_FEATURE_MECHANICS || {};
+    Object.keys(mech).forEach(slug => {
+      const f = mech[slug];
+      if (!f || typeof f !== 'object') return;
+      push('Class Features', f.name || slug,
+        `${safeList(f.classes).join(', ')} · min L${f.minLevel ?? '?'}`,
+        `${(f.notes || []).join(' ')} ${safeList(f.effects).map(e => `${e.type}: ${e.formula || ''}`).join(' ')}`,
+        'dsc-classes');
+    });
+    const mast = window.WEAPON_MASTERY_PROPERTIES || {};
+    Object.keys(mast).forEach(key => {
+      const p = mast[key];
+      if (!p || typeof p !== 'object') return;
+      push('Weapon Mastery', p.name || key,
+        `On ${p.trigger || 'hit'} · ${safeList(p.weapons).join(', ')}`,
+        `${p.text || ''}`,
+        'dsc-classes');
+    });
+
+    _quickSearchIndex = out;
+    return out;
+  }
+
+  const QS_VIEW_LABELS = { bestiary: 'Bestiary', 'dsc-classes': 'DSC Classes' };
+
+  function quickSearchScore(entry, q) {
+    // q is a single lowercase token; score by where it lands in the blob
+    const i = entry.blob.indexOf(q);
+    if (i === -1) return 0;
+    const nameLow = entry.name.toLowerCase();
+    if (nameLow.indexOf(q) === 0) return 300 - i;       // name starts with query
+    if (nameLow.indexOf(q) !== -1) return 200 - i;      // name contains query
+    if (entry.meta.toLowerCase().indexOf(q) !== -1) return 100 - i;
+    return 50 - Math.min(i, 49);                        // description hit
+  }
+
+  function runQuickSearch(qRaw) {
+    const q = String(qRaw || '').trim().toLowerCase();
+    const listEl = $('#qs-results');
+    if (!listEl) return;
+    if (!q) {
+      listEl.innerHTML = '<div class="qs-hint">Type to search spells, equipment, feats, races, classes, subclasses, backgrounds, the bestiary, and class-feature rules.</div>';
+      $('#qs-count').textContent = '';
+      return;
+    }
+    const scored = [];
+    for (const e of quickSearchIndex()) {
+      const s = quickSearchScore(e, q);
+      if (s > 0) scored.push({ e, s });
+    }
+    scored.sort((a, b) => b.s - a.s || a.e.name.localeCompare(b.e.name));
+    const groups = new Map();
+    for (const { e, s } of scored.slice(0, 120)) {
+      const g = groups.get(e.group) || [];
+      g.push({ e, s });
+      groups.set(e.group, g);
+    }
+    $('#qs-count').textContent = scored.length ? `${scored.length} match${scored.length === 1 ? '' : 'es'}` : 'no matches';
+    let html = '';
+    let shown = 0;
+    for (const [group, items] of groups) {
+      if (shown >= 40) break;
+      html += `<div class="qs-group"><div class="qs-group-label">${escapeHtml(group)}</div>`;
+      for (const it of items.slice(0, 12)) {
+        shown++;
+        html += `<button type="button" class="qs-item" data-qs-idx="${quickSearchIndex().indexOf(it.e)}">` +
+          `<span class="qs-item-name">${escapeHtml(it.e.name)}</span>` +
+          `<span class="qs-item-meta">${escapeHtml(it.e.meta)}</span></button>`;
+      }
+      html += '</div>';
+    }
+    if (!scored.length) html = '<div class="qs-hint">Nothing matched. Try a shorter or different term.</div>';
+    listEl.innerHTML = html;
+    listEl.querySelectorAll('.qs-item').forEach(btn => {
+      btn.addEventListener('click', () => openQuickSearchDetail(quickSearchIndex()[Number(btn.dataset.qsIdx)]));
+    });
+  }
+
+  function openQuickSearchDetail(entry) {
+    if (!entry) return;
+    // Park the overlay while the modal is up (z-order would hide the modal),
+    // then bring it back with the same query if we didn't jump to a view.
+    const overlay = $('#qs-overlay');
+    const prevQuery = overlay && $('#qs-input') ? $('#qs-input').value.trim() : '';
+    closeQuickSearch();
+    const hasView = !!entry.view && QS_VIEW_LABELS[entry.view];
+    const detailHtml = `<div class="qs-detail">` +
+      `<div class="qs-detail-meta">${escapeHtml(entry.meta)}</div>` +
+      (entry.detail ? `<div class="qs-detail-text">${escapeHtml(entry.detail).replace(/\n/g, '<br>')}</div>` : '') +
+      '</div>';
+    openModal({
+      title: `${entry.group}: ${entry.name}`,
+      bodyHtml: detailHtml,
+      confirmText: hasView ? `Open in ${QS_VIEW_LABELS[entry.view]}` : 'Close',
+      onConfirm: hasView ? (() => { setView(entry.view); return true; }) : undefined,
+      wide: true
+    }).then(res => {
+      const jumped = hasView && res !== false;
+      if (!jumped && prevQuery) {
+        openQuickSearch();
+        const inp = $('#qs-input');
+        if (inp) { inp.value = prevQuery; runQuickSearch(prevQuery); inp.focus(); }
+      }
+    });
+  }
+
+  function openQuickSearch() {
+    if (typeof isPlayerRole === 'function' && isPlayerRole()) return; // DM tool only
+    if ($('#qs-overlay')) { $('#qs-input').focus(); return; }
+    const overlay = document.createElement('div');
+    overlay.id = 'qs-overlay';
+    overlay.innerHTML =
+      '<div class="qs-backdrop"></div>' +
+      '<div class="qs-panel">' +
+      '<div class="qs-head"><input id="qs-input" class="qs-input" type="search" placeholder="Search spells, equipment, feats, races, bestiary…" autocomplete="off">' +
+      '<button type="button" id="qs-close" class="qs-close" aria-label="Close">✕</button></div>' +
+      '<div class="qs-count" id="qs-count"></div>' +
+      '<div class="qs-results" id="qs-results"><div class="qs-hint">Type to search every catalog.</div></div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    const input = $('#qs-input');
+    let timer = null;
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => runQuickSearch(input.value), 120);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeQuickSearch();
+    });
+    overlay.querySelector('.qs-backdrop').addEventListener('click', closeQuickSearch);
+    $('#qs-close').addEventListener('click', closeQuickSearch);
+    runQuickSearch('');
+    input.focus();
+  }
+
+  function closeQuickSearch() {
+    const overlay = $('#qs-overlay');
+    if (overlay) overlay.remove();
+  }
+
+  function wireQuickSearch() {
+    $('#quick-search-btn')?.addEventListener('click', openQuickSearch);
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        openQuickSearch();
+      } else if (e.key === '/') {
+        e.preventDefault();
+        openQuickSearch();
+      }
+    });
+  }
+
   // ─── Export / Import ─────────────────────────────────────────────────────
   function exportData() {
     const data = {
@@ -21096,6 +21327,7 @@ function escapeHtml(str) {
     try { applyPlayerShell(); } catch (e) { console.warn('applyPlayerShell', e); }
     try { applyMapPopoutMode(); } catch (e) {}
     try { wireRoleToggle(); } catch (e) { console.warn('wireRoleToggle', e); }
+    try { wireQuickSearch(); } catch (e) { console.warn('wireQuickSearch', e); }
     document.getElementById('combat-map-popout-btn')?.addEventListener('click', () => openMapPopout());
     document.getElementById('map-popout-btn')?.addEventListener('click', () => openMapPopout());
     loadUserCompendiumAsync().then(() => {
