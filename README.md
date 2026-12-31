@@ -255,7 +255,18 @@ Goal: one canonical data layer, no drift, before any UI work.
 Only if the manual JSON export/import flow becomes the bottleneck: a small
 server (e.g. Cloudflare Worker + KV) for live character-sheet sync, shared
 combat state and sessions. Breaks the "pure static, no backend" property all
-three source apps hold, so it is deferred until Phases 0–2 ship.
+three source apps hold, so it is deferred until Phases 0–2 ship. **(Shipped
+in `62a40c1`–`68d6d98`, both backends in one repo: one REST wire contract
+implemented twice — a zero-dependency DM-run server (`server/sync-server.cjs`
+with `--tunnel` for off-network access, no account needed) and a Cloudflare
+Worker + KV variant (`worker/`, deploy steps in `worker/README.md`). The
+browser client (`js/sync.js`) polls every 4 s, pushes debounced, and merges
+campaigns and dice history with last-writer-wins; combat actions relay
+through the existing player/DM handlers. The app stays deployable as pure
+static GitHub Pages — sync only activates when a DM connects a room, and
+BroadcastChannel same-browser sync keeps working either way. Map image/video
+assets never cross the wire; remote fog/tokens travel as combat-state
+messages, not assets.)**
 
 ---
 
@@ -278,5 +289,5 @@ three source apps hold, so it is deferred until Phases 0–2 ship.
   `core/tools/audit-data.mjs` (report: `core/DATA-AUDIT.md`); the 19-check
   combat regression harness ports with the Phase 1 app shell
 - [x] Phase 1 — feature unification
-- [ ] Phase 2 — Aurora-inspired UI
-- [ ] Phase 3 — sync backend (optional)
+- [x] Phase 2 — Aurora-inspired UI
+- [x] Phase 3 — sync backend (optional)
