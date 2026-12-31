@@ -273,25 +273,31 @@ messages, not assets.)**
 The two items the analysis set aside as "Later", now promoted to a phase
 with honest scope:
 
-1. **Live Dungeon Alchemist sync.** Dungeon Alchemist has no public API, so
-   "live" means a DM-side watcher: `server/da-watch.cjs` watches a chosen
-   export folder for `.uvtt` / `.dd2vtt` files, and on change copies the
-   file into the running sync server's `data/files/` directory (served at
+1. **Live Dungeon Alchemist sync.** Shipped. Dungeon Alchemist has no
+   public API, so "live" is a DM-side watcher built into the sync server:
+   run it with `--watch <export-folder>` and it watches for
+   `.uvtt` / `.dd2vtt` / image / JSON exports; on change (800 ms debounce,
+   SHA-256 dedupe) it copies the file into `server/data/files/` (served at
    `/files/<name>`) and relays a `da-map-update` action through the Phase 3
    room. Connected clients hot-swap the active map when the hash changes —
-   the DM into the campaign, players in the map-only shell. The wire
-   contract itself does not change: map updates ride the existing action
-   fan-out, and only the local-server backend can serve the image bytes
-   (a Worker cannot host static files), so on the Worker backend the
-   `.uvtt` metadata (grid, doors, lights) syncs but the image stays a
-   manual import.
+   the DM into the campaign, players in the map-only shell (verified
+   live: image swap and UVTT grid change both applied on connected
+   clients). The wire contract itself does not change: map updates ride
+   the existing action fan-out, and only the local-server backend can
+   serve the image bytes (a Worker cannot host static files), so on the
+   Worker backend the `.uvtt` metadata (grid, doors, lights) syncs but the
+   image stays a manual import.
 2. **Foundry / Roll20 import.** Already shipped with Phase 1's VTT I/O
    consolidation (commit `0e9f1ab` audit): `importPartyRoster()` accepts
    Foundry actor lists and single dnd5e actors, and Roll20 flat attribute
    bags (best-effort mapping, since Roll20 has no character-create API),
    normalised by `core/js/vtt-data.js`; export runs both directions.
-   Phase 4's job for this item is verification: a round-trip check that a
-   Foundry export imports, survives a save/reload, and re-exports.
+   Phase 4's job for this item was verification: the round-trip harness
+   `core/tools/vtt-roundtrip.mjs` (Foundry list + single actor, Roll20
+   payload + single character, re-import merge) — which found and fixed
+   two gaps: exports now carry the tracker id so re-imports merge
+   instead of duplicating, and Roll20 `npc_hp_max` is read back so hpMax
+   survives the round trip.
 
 ---
 
@@ -316,5 +322,6 @@ with honest scope:
 - [x] Phase 1 — feature unification
 - [x] Phase 2 — Aurora-inspired UI
 - [x] Phase 3 — sync backend (optional)
-- [ ] Phase 4 — Later bucket: live Dungeon Alchemist sync; Foundry/Roll20
-  import verification
+- [x] Phase 4 — Later bucket: live Dungeon Alchemist sync (shipped,
+  `--watch` folder watcher); Foundry/Roll20 import verified by
+  `core/tools/vtt-roundtrip.mjs`
