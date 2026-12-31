@@ -242,7 +242,13 @@ Goal: one canonical data layer, no drift, before any UI work.
    worksheet of empty boxes for handwriting a new character. The
    expanded-sheet print path is unchanged.**
 6. Merge and modernise the three stylesheets (~200 KB total) into one theme
-   layer; responsive breakpoints (desktop-first).
+   layer; responsive breakpoints (desktop-first). **Shipped (dedupe pass):
+   the three sources were already folded into one styles.css historically;
+   this pass merged four provably disjoint duplicate rule blocks and dropped
+   two exact duplicate media rules, proven cascade-identical across all
+   1060 selector contexts by a postcss before/after diff. The 47 overlapping
+   redefinitions stay as intentional later-wins override patches; breakpoint
+   width normalisation and the !important audit remain optional follow-ups.**
 
 ### Phase 3 (optional, separate decision) — Sync backend
 
