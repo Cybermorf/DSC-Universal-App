@@ -1,0 +1,12 @@
+name = "dsc-sync"
+main = "src/index.js"
+compatibility_date = "2024-09-01"
+
+# Create the KV namespace first (see README.md), then paste the id here:
+#   npx wrangler kv namespace create SYNC_KV
+kv_namespaces = [
+  { binding = "SYNC_KV", id = "REPLACE_WITH_NAMESPACE_ID" }
+]
+
+[observability]
+enabled = false
