@@ -13544,6 +13544,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
       charId: n.id || null,
       name: n.name,
       init: 10 + dexMod,
+      dexMod: dexMod,
       hp: n.hp,
       hpMax: n.hpMax || n.hp,
       ac: n.ac,
@@ -16495,7 +16496,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
           sharedLog: Array.isArray(combat.sharedLog) ? combat.sharedLog.slice(-40) : [],
           combatants: (combat.combatants || []).map(cb => ({
             id: cb.id, name: cb.name, hp: cb.hp, hpMax: cb.hpMax, ac: cb.ac,
-            init: cb.init, side: cb.side, conditions: cb.conditions, hideHp: cb.hideHp,
+            init: combatantInitVal(cb), side: cb.side, conditions: cb.conditions, hideHp: cb.hideHp,
             tempHp: cb.tempHp, concentrating: cb.concentrating, dead: cb.dead,
             size: cb.size, tokenSize: cb.tokenSize,
             turnState: cb.turnState, turnPhase: cb.turnPhase,
@@ -20016,6 +20017,12 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
 
     if (combat.selectedIndex == null) combat.selectedIndex = combat.turnIndex || 0;
 
+    // The tracker must always display descending initiative order. Combatant
+    // data can arrive out of order (legacy saves, roster backups, sync
+    // merges, initiative-only-key rows), which made the list — and Next Turn
+    // — look like it ran in reverse initiative order.
+    try { sortCombatantsKeepTurn(combat); } catch (e) {}
+
     if (combat.combatants.length === 0) {
       empty.classList.remove('hidden');
       $('#combat-turn-label').textContent = '—';
@@ -20045,7 +20052,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
       else if (hpPct <= 0.5) hpClass = 'hurt';
 
       row.innerHTML = `
-        <div class="combat-init" title="Click to edit initiative" data-idx="${idx}">${cb.init}</div>
+        <div class="combat-init" title="Click to edit initiative" data-idx="${idx}">${combatantInitVal(cb)}</div>
         <div class="combat-name-block">
           <div class="combat-name">${escapeHtml(cb.name)}${cb.concentrating ? ' <span class="muted small" title="Concentrating">◎</span>' : ''}${cb.legendary ? ' <span class="muted small">★</span>' : ''}${cb.hp <= 0 ? ' <span class="muted small">☠</span>' : ''}</div>
           <div class="combat-sub">AC ${cb.ac}${cb.tempHp ? ' · THP ' + cb.tempHp : ''}${cb.actionUsed ? ' · Act' : ''}${cb.bonusUsed ? ' · BA' : ''}${cb.reactionUsed ? ' · Reac' : ''}${(cb.attacksMax != null) ? ' · Atk ' + Math.max(0, (cb.attacksMax||1)-(cb.attacksUsed||0)) + '/' + (cb.attacksMax||1) : ''}${cb.turnPhase === 'active' ? ' · ▶' : ''}</div>
@@ -20234,18 +20241,32 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
     renderCombat();
   }
 
+  // Combatants may carry `init` or a legacy `initiative` key (sync payloads,
+  // roster backups); a missing value means the app default of 10, matching
+  // combatantFromChar and the backup-restore path.
+  function combatantInitVal(cb) {
+    const raw = cb && (cb.init != null ? cb.init : cb.initiative);
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 10;
+  }
+
   // Keep the combatant list in descending initiative order while preserving
   // whose turn it currently is. Array.prototype.sort is stable, so equal
   // initiative keeps insertion order.
   function sortCombatantsKeepTurn(combat) {
     const arr = combat.combatants || [];
     const activeId = arr[combat.turnIndex]?.id;
-    arr.sort((a, b) => (b.init || 0) - (a.init || 0));
+    const selId = arr[combat.selectedIndex]?.id;
+    arr.sort((a, b) => combatantInitVal(b) - combatantInitVal(a));
     if (activeId != null) {
       const idx = arr.findIndex(x => x.id === activeId);
       combat.turnIndex = idx >= 0 ? idx : Math.min(Math.max(combat.turnIndex || 0, 0), Math.max(arr.length - 1, 0));
     } else {
       combat.turnIndex = 0;
+    }
+    if (selId != null) {
+      const s = arr.findIndex(x => x.id === selId);
+      if (s >= 0) combat.selectedIndex = s;
     }
   }
 
@@ -20339,6 +20360,21 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
     toast('Sorted by initiative');
   }
 
+  /** Dexterity modifier for initiative: the combatant's own value first,
+   * then the linked roster character (sourceId / charId), else 0. Roll Init
+   * must match combatantFromChar's 10 + dexMod seeding. */
+  function initDexModFor(cb) {
+    if (cb.dexMod != null) return Number(cb.dexMod) || 0;
+    if (cb.dex != null) {
+      const m = abilityMod(Number(cb.dex));
+      return Number.isFinite(m) ? m : 0;
+    }
+    const c = getActive();
+    const lists = [].concat((c && c.party) || [], (c && c.villains) || []);
+    const ch = lists.find(x => x && (x.id === cb.sourceId || x.id === cb.charId || x.id === cb.id));
+    return ch ? abilityMod(Number(ch.dex) || 10) : 0;
+  }
+
   function combatRollInit() {
     const c = getActive();
     if (!c) return;
@@ -20350,11 +20386,12 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
       const noSurprise = featNoSurpriseFor(cb);
       const initAdv = featInitiativeAdvFor(cb); // Feral Instinct: Barbarian 7+
       const r = rollD20WithAdv(initAdv, !!cb.surprised && !noSurprise);
-      const initBonus = featInitiativeBonusFor(cb); // Alert: +5 (2014) / +PB (2024)
+      // 5e initiative = d20 + Dex modifier + bonuses (feat Alert, etc.)
+      const initBonus = featInitiativeBonusFor(cb) + initDexModFor(cb);
       cb.init = r.used + initBonus;
       if (initAdv || initBonus) featInitHelped++;
     });
-    combat.combatants.sort((a, b) => (b.init || 0) - (a.init || 0));
+    combat.combatants.sort((a, b) => combatantInitVal(b) - combatantInitVal(a));
     combat.turnIndex = 0;
     combat.round = 1;
     save();
@@ -20478,6 +20515,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
       bestiaryName: b.n,
       name: b.n,
       init: 10 + (Number(b.dexMod) || 0),
+      dexMod: Number(b.dexMod) || 0,
       hp: b.hp,
       hpMax: b.hp,
       ac: b.ac,
@@ -22861,7 +22899,9 @@ function escapeHtml(str) {
     var cur = combat.current != null ? combat.current : combat.turnIndex;
     var curId = null;
     try {
-      if (typeof cur === 'number' && list[cur]) curId = list[cur].id;
+      // `cur`/`turnIndex` index combat.combatants (unsorted storage), not
+      // the descending display copy — index the same array the pointer means.
+      if (typeof cur === 'number' && combat.combatants && combat.combatants[cur]) curId = combat.combatants[cur].id;
       else if (combat.combatants && combat.combatants[combat.turnIndex]) curId = combat.combatants[combat.turnIndex].id;
     } catch (e) {}
     // Prefer combat.combatants order for "current" marker by matching turnPhase active
