@@ -10564,6 +10564,23 @@ const FEATURE_SECTION = {
     }).join('');
   }
 
+  function multiclassSavesHtml(ch) {
+    const list = normalizeClassLevels(ch);
+    const saves = new Set();
+    list.forEach(c => {
+      const cls = findPhbClass(c.name);
+      if (cls && cls.saves) {
+        String(cls.saves).split(/[,&]/).map(s => s.trim()).filter(Boolean).forEach(s => saves.add(s.toUpperCase().slice(0, 3)));
+      }
+    });
+    // Map INT -> Intelligence style for display
+    const map = { STR: 'Strength', DEX: 'Dexterity', CON: 'Constitution', INT: 'Intelligence', WIS: 'Wisdom', CHA: 'Charisma' };
+    if (saves.size) {
+      return [...saves].map(s => map[s] || s).join(', ');
+    }
+    return ch.saves || '—';
+  }
+
   function characterSheetViewHtml(ch) {
     const race = getPhbRaces().find(r => r.name === ch.race);
     const cls = findPhbClass(ch.class);
