@@ -3395,8 +3395,8 @@ body.map-popout .header-right {
 
 
 /* Phase 1 VTT player shell */
-html.vtt-player,
-body.vtt-player {
+html.vtt-player:not(.dsc-app-player),
+body.vtt-player:not(.dsc-app-player) {
   overflow: hidden;
 }
 body.vtt-player .app-header,
@@ -3418,15 +3418,21 @@ body.vtt-player #map-fog-brush {
   visibility: hidden !important;
   pointer-events: none !important;
 }
-body.vtt-player #view-map {
+body.vtt-player:not(.dsc-app-player) #view-map {
   display: flex !important;
   flex-direction: column !important;
   min-height: 100dvh !important;
   margin: 0 !important;
   padding: 0.35rem !important;
 }
+/* Player Companion shell: the map only takes the full-bleed layout while its
+   MAP tab is active — on START/CONNECT the map must stay display:none. */
 body.vtt-player #view-map.active {
   display: flex !important;
+  flex-direction: column !important;
+  min-height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0.35rem !important;
 }
 /* App-level DM/Player toggle: re-show the header bar (and its toggle button)
    in the map-only player shell so the user can switch back to DM. Higher
@@ -3445,12 +3451,136 @@ body.dsc-app-player.vtt-player .app-header {
   top: auto !important;
   z-index: auto !important;
 }
-/* Player shell: the battle map is the only visible view — every DM view
-   (combat, tools, and the ported Toolkt views: campaigns, overview,
-   sessions, …) stays hidden no matter which one is active. Scoped to the
-   app role toggle only, never the VTT client shell. */
-body.dsc-app-player .view:not(#view-map) {
+/* Player shell: the battle map plus the Player Companion pages are the only
+   visible views — every DM view (combat, tools, and the ported Toolkt views:
+   campaigns, overview, sessions, …) stays hidden no matter which one is
+   active. Scoped to the app role toggle only, never the VTT client shell. */
+body.dsc-app-player .view:not(#view-map):not(#view-player-home):not(#view-player-connect) {
   display: none !important;
+}
+/* Player-only nav entries stay out of the DM sidebar. */
+body:not(.dsc-app-player) .nav-item[data-view="player-home"],
+body:not(.dsc-app-player) .nav-item[data-view="player-connect"] {
+  display: none !important;
+}
+
+/* Tab strip inside the map view: player shell only, so a player who opened
+   MAP can get back to START / CONNECT. Invisible in DM mode and popouts. */
+#view-map .player-tabs-map { display: none; }
+body.dsc-app-player #view-map .player-tabs-map { display: flex; }
+
+/* ---- Player Companion (Aurora-style START layout, app palette) ---- */
+.player-tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 0.9rem;
+}
+.player-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  padding: 0.55rem 1.1rem;
+  font: 600 0.78rem var(--font);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: var(--transition);
+}
+.player-tab:hover { color: var(--text-bright); background: var(--bg-hover); }
+.player-tab.active {
+  color: var(--text-bright);
+  border-bottom-color: var(--accent);
+  background: var(--bg-elevated);
+}
+.player-home-body {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr) 150px;
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .player-home-body { grid-template-columns: 1fr; }
+  .ph-rail { flex-direction: row; flex-wrap: wrap; }
+  .player-connect-body { grid-template-columns: 1fr !important; }
+}
+.ph-left { display: flex; flex-direction: column; gap: 0.7rem; }
+.ph-welcome {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem;
+}
+.ph-title {
+  font: 700 0.9rem var(--font);
+  letter-spacing: 0.12em;
+  color: var(--text-bright);
+  margin: 0 0 0.6rem;
+}
+.ph-hint { margin: 0; }
+.ph-action { width: 100%; }
+.ph-main { min-width: 0; }
+.ph-heading {
+  font: 700 0.95rem var(--font);
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+  margin: 0.2rem 0 0.8rem;
+}
+.ph-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 0.8rem;
+}
+.ph-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.8rem 0.6rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  cursor: pointer;
+  font-family: var(--font);
+  transition: var(--transition);
+}
+.ph-card:hover { background: var(--bg-hover); }
+.ph-card.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+  background: var(--bg-elevated);
+}
+.ph-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ph-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+.ph-avatar-letter { font: 700 1.4rem var(--font); color: var(--accent-bright); }
+.ph-name { font-weight: 600; font-size: 0.95rem; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-meta { font-size: 0.68rem; letter-spacing: 0.08em; color: var(--text-muted); text-align: center; }
+.ph-empty { margin-top: 0.8rem; }
+.ph-empty.hidden { display: none; }
+.ph-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  position: sticky;
+  top: 1rem;
+}
+.ph-rail-btn { width: 100%; font-size: 0.75rem; letter-spacing: 0.06em; }
+.player-connect-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
 }
 
 html.map-popout #menu-toggle,
@@ -3499,7 +3629,7 @@ html.vtt-player #view-map .view-header {
   z-index: -9999 !important;
 }
 html.map-popout #view-map,
-html.vtt-player #view-map {
+html.vtt-player:not(.dsc-app-player) #view-map {
   display: flex !important;
   min-height: 100vh !important;
   padding: 0.25rem !important;

@@ -2310,7 +2310,7 @@ function requestMapVideoFromPeers() {
     // Toolkt views join the allowlist as they are restored (campaigns cluster
     // first). Anything else still falls back to combat.
     if (document.body && document.body.dataset && document.body.dataset.app === 'combat-tracker') {
-      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes', 'sync'];
+      const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes', 'sync', 'player-home', 'player-connect'];
       if (allowed.indexOf(viewName) === -1) {
         viewName = 'combat';
       }
@@ -2357,6 +2357,7 @@ function requestMapVideoFromPeers() {
     else if (viewName === 'forces') renderForces();
     else if (viewName === 'notes') renderNotes();
     else if (viewName === 'sync') renderSyncPanel();
+    else if (viewName === 'player-home') { try { renderPlayerHome(); } catch (e) {} }
   }
 
   function updateNavEnabled() {
@@ -2452,12 +2453,17 @@ function requestMapVideoFromPeers() {
 
     const badge = $('#active-campaign-badge');
     const active = getActive();
-    if (active) {
-      badge.textContent = active.name;
-      badge.classList.remove('hidden');
-      badge.title = active.name;
-    } else {
-      badge.classList.add('hidden');
+    // The badge lives in the sidebar/header, which player-shell clients
+    // (shared-map popouts) strip from the DOM — guard so init() doesn't
+    // throw when an active campaign exists but the badge is gone.
+    if (badge) {
+      if (active) {
+        badge.textContent = active.name;
+        badge.classList.remove('hidden');
+        badge.title = active.name;
+      } else {
+        badge.classList.add('hidden');
+      }
     }
   }
 
@@ -11390,7 +11396,10 @@ ${noteRows}
   }
   async function promptCharacter(existing = null) {
     const c = getActive();
-    if (!c) return;
+    // Player Companion: no DM workspace required — the save lands in the
+    // player's own store so they can build characters autonomously.
+    const playerStoreMode = !c && isPlayerApp();
+    if (!c && !playerStoreMode) return;
 
     const ch = existing ? normalizeCharacter(existing) : normalizeCharacter({ level: 1, str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, ac: 10, speed: '30 ft.', profBonus: 2 });
     const selectedSkills = (ch.skills || '').split(/[,;]+/).map(s => s.trim().split(/\s+\+/)[0].trim()).filter(Boolean);
@@ -11705,13 +11714,26 @@ ${noteRows}
           data.sheetLocked = true;
         }
 
-        if (existing) Object.assign(existing, data);
-        else c.party.push({ id: uid(), ...data });
-        c.updatedAt = new Date().toISOString();
-        try { save(); } catch (err) {
-          console.error(err);
-          toast('Storage save failed: ' + (err.message || err));
-          return false;
+        if (playerStoreMode) {
+          const store = getPlayerChars();
+          if (existing) {
+            const idx = store.findIndex(x => x.id === existing.id);
+            if (idx !== -1) Object.assign(store[idx], data);
+            else store.push({ ...existing, ...data });
+          } else {
+            store.push({ id: uid(), ...data });
+          }
+          savePlayerChars(store);
+          try { renderPlayerHome(); } catch (e) {}
+        } else {
+          if (existing) Object.assign(existing, data);
+          else c.party.push({ id: uid(), ...data });
+          c.updatedAt = new Date().toISOString();
+          try { save(); } catch (err) {
+            console.error(err);
+            toast('Storage save failed: ' + (err.message || err));
+            return false;
+          }
         }
         toast('Character saved');
         return true;
@@ -21701,6 +21723,8 @@ function renderUmbrarians() {
         ? 'Synced to room ' + (st.room || '?') + (st.peers.length ? ' · DM online' : '')
         : 'No sync server — same-browser map only.';
     }
+    // Mirror onto the Player Companion CONNECT card (same status object).
+    refreshPlayerConnectStatus(st);
   }
 
   function renderSyncPanel() {
@@ -21841,6 +21865,7 @@ function escapeHtml(str) {
     try { applyPlayerShell(); } catch (e) { console.warn('applyPlayerShell', e); }
     try { applyMapPopoutMode(); } catch (e) {}
     try { wireRoleToggle(); } catch (e) { console.warn('wireRoleToggle', e); }
+    try { wirePlayerHome(); } catch (e) { console.warn('wirePlayerHome', e); }
     try { wireQuickSearch(); } catch (e) { console.warn('wireQuickSearch', e); }
     document.getElementById('combat-map-popout-btn')?.addEventListener('click', () => openMapPopout());
     document.getElementById('map-popout-btn')?.addEventListener('click', () => openMapPopout());
@@ -21870,14 +21895,20 @@ function escapeHtml(str) {
       });
     } catch (e) {}
     if (document.body?.dataset?.app === 'combat-tracker') {
-      if (!(typeof isMapPopoutMode === 'function' && isMapPopoutMode())) {
+      const popout = typeof isMapPopoutMode === 'function' && isMapPopoutMode();
+      // Player shell (URL ?role=player, persisted app role, or toggle): the
+      // Player Companion home is the landing view — never force combat here.
+      const playerShell = isPlayerRole();
+      if (!popout && !playerShell) {
         ensureCombatWorkspace();
         updateNavEnabled();
         setView('combat');
-      } else {
+      } else if (popout) {
         updateNavEnabled();
         // pop-out: stay on map only
         try { applyMapPopoutMode(); } catch (e) {}
+      } else {
+        updateNavEnabled();
       }
     } else {
       updateNavEnabled();
@@ -21927,7 +21958,11 @@ function escapeHtml(str) {
       e.target.value = '';
     });
 
-    setView(document.body?.dataset?.app === 'combat-tracker' ? 'combat' : 'campaigns');
+    // Same player-shell guard as the block above: keep the Player Companion
+    // home as the landing view instead of forcing combat/campaigns.
+    if (!isPlayerRole()) {
+      setView(document.body?.dataset?.app === 'combat-tracker' ? 'combat' : 'campaigns');
+    }
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -22872,20 +22907,37 @@ function escapeHtml(str) {
       const body = document.body;
       if (!html || !body) return;
       if (on) {
+        // dsc-app-player on BOTH html and body: the map-only CSS rules for
+        // VTT popout clients opt out via :not(.dsc-app-player), so the
+        // Player Companion pages (and their scrolling) work normally.
         html.classList.add('vtt-player');
+        html.classList.add('dsc-app-player');
         body.classList.add('vtt-player');
         body.classList.add('dsc-app-player');
-        // Force the map view — combat/tools are hidden by .vtt-player CSS.
-        try { if (typeof setView === 'function') setView('map'); } catch (e) {}
+        // Land on the Player Companion home — combat/tools and the DM views
+        // stay hidden by .vtt-player CSS; players reach the battle map via
+        // the START-page tabs or a room link.
+        try { if (typeof setView === 'function') setView('player-home'); } catch (e) {}
       } else {
         html.classList.remove('vtt-player');
+        html.classList.remove('dsc-app-player');
         body.classList.remove('vtt-player');
         body.classList.remove('dsc-app-player');
         // Restore the combat view (DM's primary view).
         try { if (typeof setView === 'function') setView('combat'); } catch (e) {}
       }
     }
-    // Sync the shell with the persisted role on load.
+    // Sync the shell with the persisted role on load. A room-less player link
+    // (?role=player / ?join=1) marks the Player Companion surface: persist the
+    // role so the character home — not the battle map — is the landing view.
+    // Room-bearing or popout links keep their map-only behavior untouched.
+    try {
+      const params = new URLSearchParams(location.search);
+      const hasRoom = !!(params.get('room') || '').trim();
+      const popout = params.get('mapPopout') === '1' || params.get('mapPopout') === 'true';
+      const urlPlayer = (params.get('role') === 'player' || params.get('join') === '1') && !hasRoom && !popout;
+      if (urlPlayer && getAppRole() !== 'player') setAppRole('player');
+    } catch (e) {}
     applyPlayerShellClass(getAppRole() === 'player');
     refreshLabel();
     btn.addEventListener('click', function () {
@@ -22895,6 +22947,125 @@ function escapeHtml(str) {
       refreshLabel();
     });
   }
+
+  // ---- Player Companion home ----
+  // Players build characters autonomously: with no DM workspace the sheet
+  // form saves into the player's own localStorage store instead of a party,
+  // so creation works before (and without) ever touching a server.
+  const DSC_PLAYER_STORE_KEY = 'dsc_player_chars';
+  function getPlayerChars() {
+    try { return JSON.parse(localStorage.getItem(DSC_PLAYER_STORE_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function savePlayerChars(chars) {
+    try { localStorage.setItem(DSC_PLAYER_STORE_KEY, JSON.stringify(chars)); } catch (e) { console.error('player store save', e); }
+  }
+  function renderPlayerHome() {
+    const grid = $('#ph-grid');
+    if (!grid) return;
+    const chars = getPlayerChars();
+    const empty = $('#ph-empty');
+    if (empty) empty.classList.toggle('hidden', chars.length > 0);
+    grid.innerHTML = chars.map((ch, i) => {
+      const name = escapeHtml(ch.name || 'Unnamed');
+      const lvl = (typeof totalCharacterLevel === 'function') ? (totalCharacterLevel(ch) || ch.level || 1) : (ch.level || 1);
+      const cls = escapeHtml((typeof primaryClassName === 'function' ? primaryClassName(ch) : '') || ch.class || 'Adventurer');
+      const anc = escapeHtml(ch.race || 'Unknown ancestry');
+      const av = ch.avatar
+        ? `<img class="ph-avatar-img" src="${escapeAttr(ch.avatar)}" alt="" />`
+        : `<span class="ph-avatar-letter">${escapeHtml((ch.name || '?').charAt(0).toUpperCase())}</span>`;
+      return `<button type="button" class="ph-card" data-ph-index="${i}">` +
+        `<span class="ph-avatar">${av}</span>` +
+        `<span class="ph-name">${name}</span>` +
+        `<span class="ph-meta">LEVEL ${lvl} · ${anc} / ${cls}</span>` +
+        `</button>`;
+    }).join('');
+  }
+  function playerHomeSelectedChar() {
+    const chars = getPlayerChars();
+    const idx = window.__phSelectedIndex;
+    return (typeof idx === 'number' && chars[idx]) ? chars[idx] : null;
+  }
+  function refreshPlayerConnectStatus(st) {
+    const dot = $('#pconn-status-dot');
+    const text = $('#pconn-status-text');
+    if (!dot && !text) return;
+    const cls = st && st.state === 'connected' ? 'sync-dot-on' : (st && st.state === 'connecting' ? 'sync-dot-wait' : 'sync-dot-off');
+    if (dot) dot.className = 'sync-status-dot ' + cls;
+    if (text) {
+      text.textContent = st && st.state === 'connected'
+        ? 'Connected to room ' + (st.room || '?') + (st.peers && st.peers.length ? ' · DM online' : '')
+        : (st && st.state === 'connecting' ? 'Connecting…'
+          : (st && st.state === 'error' ? 'Offline — ' + (st.lastError || 'server unreachable') : 'Not connected.'));
+    }
+  }
+  function wirePlayerHome() {
+    if (window.__playerHomeWired) return;
+    window.__playerHomeWired = true;
+    // Tab bar (START / CONNECT / MAP), shared by both player views.
+    $$('.player-tab[data-pview]').forEach(t => t.addEventListener('click', () => {
+      try { setView(t.dataset.pview); } catch (e) { console.warn('player tab', e); }
+    }));
+    // Character grid: click selects the card and opens its preview sheet.
+    const grid = $('#ph-grid');
+    if (grid) grid.addEventListener('click', e => {
+      const card = e.target.closest('.ph-card');
+      if (!card) return;
+      $$('#ph-grid .ph-card').forEach(c => c.classList.remove('selected'));
+      card.classList.add('selected');
+      window.__phSelectedIndex = parseInt(card.dataset.phIndex, 10);
+      const ch = playerHomeSelectedChar();
+      if (ch) { try { viewSheetPreview(ch); } catch (err) { console.warn(err); } }
+    });
+    const needSel = fn => {
+      const ch = playerHomeSelectedChar();
+      if (!ch) { toast('Select a character first'); return; }
+      fn(ch);
+    };
+    const bind = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+    bind('#ph-new-btn', () => { try { promptCharacter(); } catch (e) { console.warn(e); } });
+    bind('#ph-rail-new', () => { try { promptCharacter(); } catch (e) { console.warn(e); } });
+    bind('#ph-rail-levelup', () => needSel(ch => { try { promptCharacter(ch); } catch (e) { console.warn(e); } }));
+    bind('#ph-rail-sheet', () => needSel(ch => { try { viewSheetPreview(ch); } catch (e) { console.warn(e); } }));
+    bind('#ph-rail-connect', () => { try { setView('player-connect'); } catch (e) {} });
+    bind('#ph-rail-map', () => { try { setView('map'); } catch (e) {} });
+    // Server login card — same wire contract as the DM Sync panel.
+    const urlIn = $('#pconn-url'); const roomIn = $('#pconn-room'); const keyIn = $('#pconn-key');
+    if (window.DSCSync) {
+      const st = window.DSCSync.status();
+      if (urlIn && !urlIn.value) urlIn.value = st.url || '';
+      if (roomIn && !roomIn.value) roomIn.value = st.room || (getVttRoomCode() || '').toUpperCase();
+      refreshPlayerConnectStatus(st);
+      try { window.DSCSync.onStatusChange(refreshPlayerConnectStatus); } catch (e) {}
+    }
+    bind('#pconn-connect-btn', async () => {
+      if (!window.DSCSync) { toast('Sync client unavailable'); return; }
+      const url = (urlIn || {}).value || '';
+      const room = (roomIn || {}).value || '';
+      const key = (keyIn || {}).value || '';
+      if (!url.trim() || !room.trim()) { toast('Enter the server URL and a room code'); return; }
+      toast('Connecting…');
+      const ok = await window.DSCSync.configure(url.trim(), room.trim().toUpperCase(), key.trim());
+      refreshPlayerConnectStatus(window.DSCSync.status());
+      toast(ok ? 'Sync connected' : 'Could not connect — check URL/room/key');
+    });
+    bind('#pconn-disconnect-btn', () => {
+      if (window.DSCSync) window.DSCSync.disconnect();
+      refreshPlayerConnectStatus(window.DSCSync ? window.DSCSync.status() : { state: 'idle' });
+      toast('Sync disconnected');
+    });
+    bind('#pconn-push-btn', async () => {
+      if (!window.DSCSync) { toast('Sync client unavailable'); return; }
+      await window.DSCSync.pushNow();
+      refreshPlayerConnectStatus(window.DSCSync.status());
+      toast('Pushed local changes');
+    });
+    // The "Enter map" button (and the player-landing button) call
+    // window.__joinBattleMap, which index.html's inline script already
+    // defines for both entry points (reads #pjoin-room first, then falls
+    // back to #player-room-input, then navigates to the shared-map popout).
+    // Do not redefine it here — that would hijack the landing-page button.
+  }
+
   function generateRoomCode() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let s = '';
@@ -24669,15 +24840,17 @@ function escapeHtml(str) {
   }
 
   function applyPlayerShell() {
-    // Destructive chrome-stripping is ONLY for real VTT player clients (URL
-    // ?role=player, or the vtt-player class the popout head-script sets). The
-    // app-level DM/Player toggle must keep the full shell so the user can switch back.
+    // Destructive chrome-stripping is ONLY for room-bearing VTT player clients
+    // (shared battle map ?role=player&room=… or a mapPopout link). Room-less
+    // player links land on the Player Companion home instead, which keeps the
+    // app shell; the app-level DM/Player toggle must also keep it so the user
+    // can switch back.
     try {
       const q = new URLSearchParams(location.search);
-      const isVttPlayerClient =
-        String(q.get('role') || '').toLowerCase() === 'player' ||
-        (document.documentElement && document.documentElement.classList.contains('vtt-player')) ||
-        (document.body && document.body.classList.contains('vtt-player'));
+      const hasRoom = String(q.get('room') || '').trim() !== '';
+      const isPop = q.get('mapPopout') === '1' || q.get('mapPopout') === 'true';
+      const urlPlayer = String(q.get('role') || '').toLowerCase() === 'player' || q.get('join') === '1';
+      const isVttPlayerClient = urlPlayer && (hasRoom || isPop);
       if (!isVttPlayerClient) return;
     } catch (e) { return; }
     document.body.classList.add('vtt-player');
