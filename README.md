@@ -223,7 +223,15 @@ Goal: one canonical data layer, no drift, before any UI work.
    current controls (search + list) since converting them would need
    deeper wiring rework; the feature-choice pickers arrive with the
    class feature/ASI editor work.)**
-4. Global quick search across all catalogs.
+4. Global quick search across all catalogs. **Shipped: a Ctrl+K (or `/`)
+   overlay indexes spells, equipment, feats, races, classes, subclasses,
+   backgrounds, the bestiary, and the class-feature mechanics registry.
+   Hits are scored by where the term lands (name-prefix > name-contains >
+   meta > detail), grouped by catalog with per-group caps, and each row
+   opens a detail modal whose confirm button jumps to the owning view
+   (e.g. "Open in Bestiary"). DM-only: the player shell hides the button
+   and the overlay refuses to open for players. The modal parks the
+   overlay while open and restores it with the same query afterwards.**
 5. Card-based sheet preview with print/fillable-sheet output.
 6. Merge and modernise the three stylesheets (~200 KB total) into one theme
    layer; responsive breakpoints (desktop-first).
