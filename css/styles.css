@@ -229,6 +229,8 @@ body {
   cursor: pointer;
   transition: all var(--transition);
   white-space: nowrap;
+  /* merged from line 2390 */
+  color: var(--text-bright) !important;
 }
 .btn.primary {
   background: var(--accent);
@@ -2099,6 +2101,8 @@ label.small {
   border: 1px solid rgba(var(--accent-rgb), 0.3);
   border-radius: 6px;
   background: rgba(0,0,0,0.15);
+  /* merged from line 2420 */
+  color: var(--text-bright) !important;
 }
 .spell-slot-chip input,
 #m-slot-pact {
@@ -2387,9 +2391,6 @@ table, .prog-table td {
 .prog-table th {
   color: var(--accent) !important;
 }
-.btn {
-  color: var(--text-bright) !important;
-}
 .btn.primary {
   background: var(--accent) !important;
   color: var(--ink) !important;
@@ -2417,9 +2418,6 @@ table, .prog-table td {
 .feat-chip .feat-remove { background:transparent; border:0; color:var(--accent-bright); cursor:pointer; font-size:1rem; line-height:1; padding:0 0.15rem; }
 .feat-chip .feat-remove:hover { color:#fff; }
 #m-feat-pick { background:var(--ink); color:var(--text-bright); border:1px solid rgba(var(--accent-mid-rgb), 0.35); border-radius:6px; }
-.spell-slot-chip {
-  color: var(--text-bright) !important;
-}
 .spell-slot-chip input.m-slot,
 .spell-slot-chip input[type="number"],
 #m-slot-pact {
@@ -2729,7 +2727,6 @@ table, .prog-table td {
   align-items: start;
 }
 @media (max-width: 1100px) {
-  .combat-detail-grid { grid-template-columns: 1fr; }
 }
 .combat-layout {
   display: grid;
@@ -2738,7 +2735,6 @@ table, .prog-table td {
   align-items: start;
 }
 @media (max-width: 960px) {
-  .combat-layout { grid-template-columns: 1fr; }
 }
 .combatant-row .hp-bar {
   height: 4px;
@@ -3158,6 +3154,8 @@ button.turn-locked, select.turn-locked, input.turn-locked {
   border: 1px solid rgba(var(--accent-rgb), 0.3);
   border-radius: 8px;
   background: #0d0b09;
+  /* merged from line 3280 */
+  position: relative;
 }
 #map-canvas {
   display: block;
@@ -3277,7 +3275,6 @@ body.map-popout .map-roster-head::after {
 }
 
 
-.map-canvas-wrap { position: relative; }
 #map-video {
   position: absolute;
   left: 0; top: 0;
@@ -3510,7 +3507,7 @@ html.vtt-player #view-map {
 
 /* Player landing */
 html.vtt-landing body > *:not(#player-landing) { display: none !important; }
-html.vtt-landing #player-landing { display: flex !important; }
+html.vtt-landing #player-landing { display: flex !important; /* merged from line 3566 */ z-index: 100000;}
 .player-landing {
   display: none;
   position: fixed; inset: 0; z-index: 99999;
@@ -3563,7 +3560,6 @@ html.vtt-player button[aria-label="Menu"] {
   position: relative;
   z-index: 100000;
 }
-html.vtt-landing #player-landing { z-index: 100000; }
 
 /* Player personal combat panel */
 /* Player clients only — not DM mapPopout share */
