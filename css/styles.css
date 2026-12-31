@@ -1737,6 +1737,61 @@ label.small {
 .cs-panel.cs-collapsed > *:not(.cs-panel-title) {
   display: none;
 }
+
+/* Selection expander grids (Aurora pattern): compact tile grids over a
+   mirror select; accent tints re-hue with the DM/Player role. */
+.expander-mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.expander-wrap { position: relative; }
+.expander-group { margin-bottom: 0.6rem; }
+.expander-group-label {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cs-muted, rgba(255, 255, 255, 0.55));
+  margin-bottom: 0.3rem;
+}
+.expander-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--xgrid-cols, 4), minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.expander-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.05);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.expander-tile:hover {
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+.expander-tile.selected {
+  border-color: rgba(var(--accent-rgb), 0.7);
+  background: rgba(var(--accent-rgb), 0.2);
+  box-shadow: 0 0 0 1px var(--accent-selection);
+}
+.expander-tile-meta {
+  font-size: 0.68rem;
+  color: var(--cs-muted, rgba(255, 255, 255, 0.55));
+}
+@media (max-width: 900px) {
+  .expander-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .cs-abilities {
   display: grid;
   grid-template-columns: repeat(2, 1fr);

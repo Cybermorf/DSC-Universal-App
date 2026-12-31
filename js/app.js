@@ -7524,14 +7524,16 @@ const FEATURE_SECTION = {
       toast('Add a class before leveling up');
       return;
     }
-    const options = list.map((c, i) =>
-      `<option value="${i}">${escapeHtml(c.name)} ${c.level}${c.subclass ? ' (' + escapeHtml(c.subclass) + ')' : ''}</option>`
-    ).join('');
+    const classGroups = [{ label: '', items: list.map((c, i) => ({
+      value: String(i),
+      label: `${c.name} ${c.level}`,
+      meta: c.subclass ? c.subclass : ''
+    })) }];
     const body = `
       <div class="sheet-section">
         <p class="muted small">Choose which class gains a level. New ASI / feat slots unlock automatically when that class hits 4, 8, 12, 16, 19 (and Fighter/Rogue extras).</p>
         <div class="field"><label>Class to level up</label>
-          <select id="lu-class-idx">${options}</select>
+          ${expanderGridHtml('lu-class-idx', classGroups, '0')}
         </div>
         <div class="field"><label>Levels to gain</label>
           <input type="number" id="lu-amount" min="1" max="5" value="1" />
@@ -7578,6 +7580,7 @@ const FEATURE_SECTION = {
         return true;
       },
       afterOpen: () => {
+        wireExpanderGrids(document);
         const prev = document.getElementById('lu-preview');
         const sel = document.getElementById('lu-class-idx');
         const amt = document.getElementById('lu-amount');
@@ -8383,6 +8386,67 @@ const FEATURE_SECTION = {
       html += `<option value="${escapeAttr(selected)}" selected>${escapeHtml(selected)}</option>`;
     }
     return html;
+  }
+
+  // Selection expander grid (Aurora pattern): a compact tile grid rendered
+  // over a visually-hidden mirror <select> so every existing reader and
+  // change-listener for the field keeps working untouched.
+  function expanderGridHtml(id, groups, selected, opts = {}) {
+    const cols = opts.cols || 4;
+    const cur = selected == null ? '' : String(selected);
+    const mirror = `<select id="${escapeAttr(id)}" class="expander-mirror" tabindex="-1" aria-hidden="true">` +
+      `<option value=""></option>` +
+      groups.map(g => g.items.map(it =>
+        `<option value="${escapeAttr(it.value)}"${it.value === cur ? ' selected' : ''}>${escapeHtml(it.label)}</option>`
+      ).join('')).join('') +
+      `</select>`;
+    const body = groups.map(g => {
+      const head = g.label ? `<div class="expander-group-label">${escapeHtml(g.label)}</div>` : '';
+      const tiles = g.items.map(it =>
+        `<button type="button" class="expander-tile${it.value === cur ? ' selected' : ''}" data-value="${escapeAttr(it.value)}">${escapeHtml(it.label)}${it.meta ? `<span class="expander-tile-meta">${escapeHtml(it.meta)}</span>` : ''}</button>`
+      ).join('');
+      return `<div class="expander-group">${head}<div class="expander-grid" style="--xgrid-cols:${cols}">${tiles}</div></div>`;
+    }).join('');
+    return `<div class="expander-wrap" data-expander="${escapeAttr(id)}">${body}${mirror}</div>`;
+  }
+
+  function wireExpanderGrids(root) {
+    const wraps = (root || document).querySelectorAll('.expander-wrap[data-expander]');
+    wraps.forEach(wrap => {
+      const mirror = wrap.querySelector('select.expander-mirror');
+      if (!mirror) return;
+      const tiles = wrap.querySelectorAll('.expander-tile');
+      tiles.forEach(t => {
+        t.addEventListener('click', () => {
+          tiles.forEach(x => x.classList.toggle('selected', x === t));
+          const val = t.dataset.value;
+          if (mirror.value !== val) {
+            mirror.value = val;
+            mirror.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        });
+      });
+    });
+  }
+
+  function raceGridGroups(selected) {
+    const races = getPhbRaces();
+    const dsc = [], original = [], imported = [];
+    races.forEach(r => {
+      const cat = (typeof raceCategory === 'function') ? raceCategory(r) : (isDscRace(r) ? 'dsc' : 'imported');
+      if (cat === 'dsc') dsc.push(r);
+      else if (cat === 'original') original.push(r);
+      else imported.push(r);
+    });
+    const mk = r => ({ value: r.name, label: r.name, meta: r.world || '' });
+    const groups = [];
+    if (dsc.length) groups.push({ label: 'DSC Races', items: dsc.map(mk) });
+    if (original.length) groups.push({ label: 'Original 5e Races', items: original.map(mk) });
+    if (imported.length) groups.push({ label: 'Homebrew / Imported', items: imported.map(mk) });
+    if (selected && !races.some(r => r.name === selected)) {
+      groups.push({ label: 'Other', items: [{ value: selected, label: selected }] });
+    }
+    return groups;
   }
 
   function skillPickerHtml(className, selectedSkills, opts) {
@@ -9976,6 +10040,7 @@ const FEATURE_SECTION = {
   }
 
   function wireCharacterFormHelpers() {
+    wireExpanderGrids(document);
     const classSel = $('#m-class');
     const levelInp = $('#m-level');
     const profInp = $('#m-prof');
@@ -11144,7 +11209,7 @@ setTimeout(function(){window.focus();window.print();},280);
         </div>
         <div class="form-row triple">
           <div class="field"><label>Ancestry / Race</label>
-            <select id="m-race">${raceOptionsHtml(ch.race)}</select>
+            ${expanderGridHtml('m-race', raceGridGroups(ch.race), ch.race)}
           </div>
           <div class="field"><label>Background</label>
             <select id="m-background">
@@ -11393,8 +11458,10 @@ setTimeout(function(){window.focus();window.print();},280);
             ['m-name','m-race'].forEach(id => {
               const el = document.getElementById(id);
               if (el && !(el.value || '').trim()) {
-                el.style.outline = '2px solid #c45';
-                el.addEventListener('change', () => { el.style.outline = ''; }, { once: true });
+                // Mirror selects live inside expander grids; highlight the visible wrapper instead
+                const target = el.classList.contains('expander-mirror') ? (el.closest('.expander-wrap') || el) : el;
+                target.style.outline = '2px solid #c45';
+                el.addEventListener('change', () => { target.style.outline = ''; }, { once: true });
               }
             });
             document.querySelectorAll('.mc-class').forEach(el => {
