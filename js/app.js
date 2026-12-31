@@ -10835,7 +10835,61 @@ const FEATURE_SECTION = {
         });
         root.querySelector('#cs-export')?.addEventListener('click', () => exportCharacterJson(ch));
         root.querySelector('#cs-print')?.addEventListener('click', () => printCharacterSheet(ch));
+        wireExpandablePanels(root);
       }
+    });
+  }
+
+  // Expandable character panels (Aurora CharacterPanel*Expanded pattern):
+  // each panel title toggles its body, and the open/closed state is
+  // remembered per panel category across sessions via localStorage.
+  const CS_PANEL_STATE_KEY = 'dsc_cs_panel_state_v1';
+
+  function csPanelState() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CS_PANEL_STATE_KEY) || '{}');
+      return raw && typeof raw === 'object' ? raw : {};
+    } catch { return {}; }
+  }
+
+  // Stable category key from a panel title: strips dynamic suffixes
+  // ("Fighter 3 (Battle Master)" -> "Fighter", "Race — Elf" -> "Race")
+  // so remembered state matches across characters.
+  function csPanelKey(title) {
+    return String(title || '')
+      .replace(/[\u00b7\u2014\u2013(].*$/, '')
+      .replace(/\s+\d+\S*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function wireExpandablePanels(root) {
+    const state = csPanelState();
+    root.querySelectorAll('.cs-panel').forEach(panel => {
+      const titleEl = panel.querySelector('.cs-panel-title');
+      if (!titleEl || panel.classList.contains('cs-collapsible')) return;
+      const key = csPanelKey(titleEl.textContent);
+      if (!key) return;
+      const open = state[key] !== false;
+      panel.classList.add('cs-collapsible');
+      const chev = document.createElement('span');
+      chev.className = 'cs-panel-chevron';
+      chev.setAttribute('aria-hidden', 'true');
+      chev.textContent = open ? '\u25be' : '\u25b8';
+      titleEl.appendChild(chev);
+      titleEl.setAttribute('tabindex', '0');
+      titleEl.setAttribute('role', 'button');
+      const toggle = () => {
+        const collapsed = panel.classList.toggle('cs-collapsed');
+        state[key] = !collapsed;
+        chev.textContent = collapsed ? '\u25b8' : '\u25be';
+        try { localStorage.setItem(CS_PANEL_STATE_KEY, JSON.stringify(state)); } catch { /* storage unavailable */ }
+      };
+      titleEl.addEventListener('click', toggle);
+      titleEl.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+      });
+      if (!open) panel.classList.add('cs-collapsed');
     });
   }
 
