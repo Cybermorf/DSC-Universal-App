@@ -16477,6 +16477,13 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
         });
       }
       data.activeCampaignId = camp.id || data.activeCampaignId;
+      // Also carry party characters into the stored copy: in-memory state is
+      // the freshest (server docs apply to it), and sheet edits + DM
+      // unlock/relock flags live on party chars — without this they vanish
+      // on player reload because only combat fields were persisted above.
+      if (Array.isArray(c.party) && c.party.length) {
+        try { camp.party = JSON.parse(JSON.stringify(c.party)); } catch (eParty) {}
+      }
       localStorage.setItem(key, JSON.stringify(data));
     } catch (e) { console.warn('playerPersist storage', e); }
 
@@ -21230,6 +21237,7 @@ function renderUmbrarians() {
 
   function renderDiceHistory() {
     const ul = $('#roll-history');
+    if (!ul) return; // player shell has no dice view — setupDice calls this too
     ul.innerHTML = state.diceHistory.slice(0, 20).map(h =>
       `<li><span class="total">${h.total}</span> ← ${escapeHtml(h.detail)} <small>${h.time}</small></li>`
     ).join('');
@@ -26933,7 +26941,7 @@ function bindMapCanvasInteractions(force) {
         } catch (e) { console.error(e); }
       });
     })();
-getElementById('map-clear-aoe')?.addEventListener('click', () => {
+document.getElementById('map-clear-aoe')?.addEventListener('click', () => {
       const map = getCombatMap();
       if (!map) return;
       map.aoe = null;
