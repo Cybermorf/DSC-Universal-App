@@ -232,7 +232,15 @@ Goal: one canonical data layer, no drift, before any UI work.
    (e.g. "Open in Bestiary"). DM-only: the player shell hides the button
    and the overlay refuses to open for players. The modal parks the
    overlay while open and restores it with the same query afterwards.**
-5. Card-based sheet preview with print/fillable-sheet output.
+5. Card-based sheet preview with print/fillable-sheet output. **Shipped:
+   roster cards and the sheet toolbar gain a Preview button that opens a
+   compact summary card (identity header with AC/HP/init/passive, ability
+   scores, attack summary, resources, equipped gear) with an "Open Full
+   Sheet" jump. The sheet's Print button now opens a three-way menu: the
+   existing fully expanded sheet, an editable pre-filled A4 form (every
+   value sits in an input you can tweak before printing), or a blank
+   worksheet of empty boxes for handwriting a new character. The
+   expanded-sheet print path is unchanged.**
 6. Merge and modernise the three stylesheets (~200 KB total) into one theme
    layer; responsive breakpoints (desktop-first).
 
