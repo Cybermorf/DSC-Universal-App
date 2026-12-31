@@ -210,7 +210,14 @@ Goal: one canonical data layer, no drift, before any UI work.
    language and doubling as a `setView()` quick-jump, with the campaign
    edit cards kept intact below.)**
 3. Character sheets rebuilt as expandable panels with remembered state;
-   selection expander grids for choices.
+   selection expander grids for choices. **(Panel half shipped in commit
+   `1ea8e5b`: every `.cs-panel` title on the sheet becomes a toggle with
+   a ▾/▸ chevron, keyboard-accessible, and each category's open/closed
+   choice persists across reloads in `dsc_cs_panel_state_v1` — global per
+   section, not per character, so preferences follow the sheet layout.
+   Print output stays fully expanded by design since it is a separate
+   document. The expander-grid half — class/subclass/feature/equipment
+   choice pickers — is still open.)**
 4. Global quick search across all catalogs.
 5. Card-based sheet preview with print/fillable-sheet output.
 6. Merge and modernise the three stylesheets (~200 KB total) into one theme
