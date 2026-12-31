@@ -4489,3 +4489,21 @@ body.map-popout.vtt-player #map-init-strip {
 @media (max-width: 640px) {
   .qs-panel { width: 96vw; padding-top: 6vh; }
 }
+
+/* ---- Card-based sheet preview + print menu (roadmap Phase 2, item 5) ---- */
+.pv-wrap { display: flex; flex-direction: column; gap: 0.6rem; }
+.pv-head .cs-portrait-block { margin-bottom: 0; }
+.pv-abilities { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pv-ab { min-width: 3rem; text-align: center; border: 1px solid rgba(196,163,90,.25); border-radius: 6px; padding: 3px 6px; background: #241c14; }
+.pv-ab-lbl { font-size: 0.58rem; letter-spacing: 0.04em; color: #a89880; }
+.pv-ab-mod { font-weight: 700; color: #f0e6d0; font-size: 1.05rem; line-height: 1.15; }
+.pv-ab-score { font-size: 0.72rem; color: #c9b89a; }
+.pv-attacks { display: flex; flex-direction: column; gap: 0.3rem; }
+.pv-atk-row { font-size: 0.85rem; color: #f0e6d0; }
+.pv-toolbar { display: flex; justify-content: flex-end; margin-top: 0.25rem; }
+.pv-menu { display: flex; flex-direction: column; gap: 0.5rem; }
+.pv-menu .btn { align-self: flex-start; text-align: left; }
+
+@media print {
+  .pv-toolbar, .cs-toolbar { display: none !important; }
+}

@@ -10429,6 +10429,7 @@ const FEATURE_SECTION = {
       </div>
       <div class="sheet-card-actions">
         <button class="btn primary view-sheet">View Sheet</button>
+        <button class="btn secondary preview-char">Preview</button>
         <button class="btn secondary edit-char">Edit</button>
         <button class="btn primary level-up-char">Level Up</button>
         <button class="btn danger delete-char">Remove</button>
@@ -10878,7 +10879,8 @@ const FEATURE_SECTION = {
     const toolbar = `
       <div class="cs-toolbar">
         <button type="button" class="btn secondary btn-tiny" id="cs-export">Export JSON</button>
-        <button type="button" class="btn secondary btn-tiny" id="cs-print">Print</button>
+        <button type="button" class="btn secondary btn-tiny" id="cs-preview">Card Preview</button>
+        <button type="button" class="btn secondary btn-tiny" id="cs-print">Print ▾</button>
       </div>`;
     await openModal({
       title: ch.name || 'Character Sheet',
@@ -10899,7 +10901,8 @@ const FEATURE_SECTION = {
           });
         });
         root.querySelector('#cs-export')?.addEventListener('click', () => exportCharacterJson(ch));
-        root.querySelector('#cs-print')?.addEventListener('click', () => printCharacterSheet(ch));
+        root.querySelector('#cs-preview')?.addEventListener('click', () => viewSheetPreview(ch));
+        root.querySelector('#cs-print')?.addEventListener('click', () => printSheetMenu(ch));
         wireExpandablePanels(root);
       }
     });
@@ -11059,6 +11062,220 @@ setTimeout(function(){window.focus();window.print();},280);
       } else {
         setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
       }
+    } catch (err) {
+      console.error(err);
+      if (typeof toast === 'function') toast('Print failed: ' + (err && err.message ? err.message : err));
+    }
+  }
+
+  // ---- Roadmap Phase 2, item 5: card-based sheet preview + print/fillable output ----
+
+  function sheetPreviewHtml(ch) {
+    const attacks = parseAttackLines(ch);
+    const inv = ch.inventory || [];
+    const equipped = inv.filter(i => i.equipped);
+    const initMod = abilityModNum(ch.dex);
+    const initStr = (initMod >= 0 ? '+' : '') + initMod;
+    const passivePer = 10 + abilityModNum(ch.wis) + ((ch.skills || '').toLowerCase().includes('perception') ? (ch.profBonus || 2) : 0);
+    const abBlock = ABS.map(a => `
+      <div class="pv-ab"><div class="pv-ab-lbl">${a.toUpperCase()}</div><div class="pv-ab-mod">${modStr(ch[a] || 10)}</div><div class="pv-ab-score">${ch[a] || 10}</div></div>`).join('');
+    const atkRows = attacks.slice(0, 5).map(a =>
+      `<div class="pv-atk-row"><strong>${escapeHtml(a.name)}</strong> <span class="muted small">${escapeHtml(a.bonus)} · ${escapeHtml(a.damage)}${a.range ? ' · ' + escapeHtml(a.range) : ''}</span></div>`).join('')
+      || '<span class="muted small">No attacks listed</span>';
+    const equipLines = equipped.map(i => `${escapeHtml(i.name)}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(' · ') || 'None equipped';
+    return `
+      <div class="pv-wrap">
+        <div class="cs-panel pv-head">
+          <div class="cs-portrait-block">
+            ${portraitHtml(ch)}
+            <div class="cs-name-block">
+              <div class="cs-char-name">${escapeHtml(ch.name || 'Unnamed')}</div>
+              <div class="cs-char-meta">${escapeHtml(classLevelsSummary(ch))} · Level ${totalCharacterLevel(ch)}</div>
+              <div class="cs-char-meta">${escapeHtml(ch.race || '—')}${ch.background ? ' · ' + escapeHtml(ch.background) : ''}${ch.alignment ? ' · ' + escapeHtml(ch.alignment) : ''}</div>
+              <div class="cs-char-meta muted">${escapeHtml(ch.player || '')}${ch.world ? ' · ' + escapeHtml(ch.world) : ''}</div>
+            </div>
+            <div class="cs-header-right">
+              <div class="cs-mini-stat"><span class="cs-mini-lbl">AC</span><span class="cs-mini-val">${ch.ac}</span></div>
+              <div class="cs-mini-stat"><span class="cs-mini-lbl">HP</span><span class="cs-mini-val">${ch.hp}/${ch.hpMax}</span></div>
+              <div class="cs-mini-stat"><span class="cs-mini-lbl">Init</span><span class="cs-mini-val">${initStr}</span></div>
+              <div class="cs-mini-stat"><span class="cs-mini-lbl">Passive</span><span class="cs-mini-val">${passivePer}</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="cs-panel"><div class="cs-panel-title">Ability Scores</div><div class="pv-abilities">${abBlock}</div></div>
+        <div class="cs-panel"><div class="cs-panel-title">Attacks (summary)</div><div class="pv-attacks">${atkRows}</div></div>
+        ${resourcesSheetHtml(ch)}
+        <div class="cs-panel"><div class="cs-panel-title">Equipment (equipped)</div><p class="cs-body muted small">${equipLines}</p></div>
+        ${ch.isUmbrarian ? `<div class="cs-umb-inline">${umbrarianSheetBlock(ch)}</div>` : ''}
+        <div class="pv-toolbar">
+          <button type="button" class="btn primary btn-tiny pv-open-sheet">Open Full Sheet</button>
+        </div>
+      </div>`;
+  }
+
+  async function viewSheetPreview(ch) {
+    await openModal({
+      title: `${ch.name || 'Character'} — Preview Card`,
+      bodyHtml: sheetPreviewHtml(ch),
+      confirmText: 'Close',
+      cancelText: '',
+      wide: true,
+      onConfirm: () => true,
+      afterOpen: () => {
+        const root = $('#modal-body');
+        root?.querySelector('.pv-open-sheet')?.addEventListener('click', () => viewCharacterSheet(ch));
+      }
+    });
+  }
+
+  async function printSheetMenu(ch) {
+    await openModal({
+      title: 'Print — Choose Output',
+      bodyHtml: `
+        <div class="pv-menu">
+          <button type="button" class="btn primary btn-tiny" id="pm-full">Full Character Sheet</button>
+          <button type="button" class="btn secondary btn-tiny" id="pm-fill">Filled Form (editable, prints pre-filled)</button>
+          <button type="button" class="btn secondary btn-tiny" id="pm-blank">Blank Worksheet (empty boxes to fill by hand)</button>
+          <p class="muted small">Full sheet prints everything expanded across its pages. The filled form opens an editable copy — tweak any value, then print. The blank worksheet is a clean A4 sheet of empty boxes for a new character or session notes.</p>
+        </div>`,
+      confirmText: 'Close',
+      cancelText: '',
+      afterOpen: () => {
+        const root = $('#modal-body');
+        root?.querySelector('#pm-full')?.addEventListener('click', () => { printCharacterSheet(ch); toast('Full sheet print opened'); });
+        root?.querySelector('#pm-fill')?.addEventListener('click', () => printFillableDoc(ch, { blank: false }));
+        root?.querySelector('#pm-blank')?.addEventListener('click', () => printFillableDoc(ch, { blank: true }));
+      }
+    });
+  }
+
+  function openPrintWindow(html, title) {
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const w = window.open(url, '_blank');
+    if (!w) {
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('style', 'position:fixed;right:0;bottom:0;width:0;height:0;border:0');
+      document.body.appendChild(iframe);
+      iframe.onload = function() {
+        try { iframe.contentWindow.focus(); iframe.contentWindow.print(); } catch (e) { /* ignore */ }
+        setTimeout(function() { URL.revokeObjectURL(url); iframe.remove(); }, 60000);
+      };
+      iframe.src = url;
+      if (typeof toast === 'function') toast('Print opened in background frame');
+    } else {
+      setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+    }
+  }
+
+  // Fillable worksheet document (roadmap item 5): one builder, two modes.
+  // blank=true → empty boxes for handwriting; blank=false → values pre-filled
+  // inside editable inputs so the DM can tweak then print.
+  function printFillableDoc(ch, opts = {}) {
+    try {
+      const blank = !!opts.blank;
+      const attacks = parseAttackLines(ch);
+      const inv = ch.inventory || [];
+      const slots = ch.spellSlots || {};
+      const used = ch.spellSlotsUsed || {};
+      const initMod = abilityModNum(ch.dex);
+      const initStr = (initMod >= 0 ? '+' : '') + initMod;
+      const passivePer = 10 + abilityModNum(ch.wis) + ((ch.skills || '').toLowerCase().includes('perception') ? (ch.profBonus || 2) : 0);
+      const skillProfs = new Set((ch.skills || '').split(/[,;]+/).map(s => s.trim().split(/\s+\+/)[0].trim().toLowerCase()).filter(Boolean));
+      const skillsAll = (window.PHB_SKILLS || []).map(s => s.name || s).filter(Boolean);
+      const inp = (v, cls = '', style = '') => `<input class="wf-inp ${cls}" value="${blank ? '' : escapeAttr(String(v == null ? '' : v))}"${style ? ` style="${style}"` : ''} />`;
+
+      const abBoxes = ABS.map(a => `
+        <div class="wf-box"><div class="wf-box-lbl">${a.toUpperCase()}</div>
+        <div class="wf-box-row">${inp(ch[a] || '', 'wf-num')} ${inp(modStr(ch[a] || 10), 'wf-num')}</div></div>`).join('');
+
+      const slotLevels = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+      const slotRows = slotLevels.filter(L => slots[L] != null || Number(L) <= 5).map(L => `
+        <div class="wf-slot-row"><span>Level ${L}</span>${inp(slots[L], 'wf-num wf-slotmax')}<span>slots ·</span>${inp(used[L], 'wf-num wf-slotused')}<span>used</span></div>`).join('');
+      const pactRow = slots.pact != null || ch.spellSlots && Object.keys(slots).length ? (slots.pact != null ? `
+        <div class="wf-slot-row"><span>Pact</span>${inp(slots.pact, 'wf-num wf-slotmax')}<span>slots ·</span>${inp(used.pact, 'wf-num wf-slotused')}<span>used</span></div>` : '') : '';
+
+      const atkRows = Array.from({ length: Math.max(attacks.length, 3) }, (_, i) => {
+        const a = attacks[i];
+        return `
+        <div class="wf-atk-row">
+          ${inp(a ? a.name : '', 'wf-name', 'flex:1')}
+          ${inp(a ? a.bonus : '', 'wf-num')}
+          ${inp(a ? a.damage : '', 'wf-name', 'flex:1')}
+          ${inp(a ? a.range : '', 'wf-num')}
+        </div>`;
+      }).join('');
+
+      const skillRows = (skillsAll.length ? skillsAll : ['Acrobatics','Animal Handling','Arcana','Athletics','Deception','History','Insight','Intimidation','Investigation','Medicine','Nature','Perception','Performance','Persuasion','Religion','Sleight of Hand','Stealth','Survival']).map(name => `
+        <label class="wf-skill"><input type="checkbox" class="wf-check" ${(!blank && skillProfs.has(name.toLowerCase())) ? 'checked' : ''} /> <span>${escapeHtml(name)}</span> ${inp(abilityModNum(ch[( {Acrobatics:'dex',Athletics:'str','Sleight of Hand':'dex',Stealth:'dex',Arcana:'int',History:'int',Insight:'int',Investigation:'int',Medicine:'wis',Nature:'wis',Perception:'wis',Survival:'wis','Animal Handling':'wis',Deception:'cha',Intimidation:'cha',Performance:'cha',Persuasion:'cha',Religion:'int'} )[name] || 'int'] ?? 10), 'wf-num')}</label>`).join('');
+
+      const equipRows = Array.from({ length: 4 }, (_, i) => `
+        <div class="wf-line">${inp(inv[i] ? `${inv[i].name}${inv[i].qty > 1 ? ' ×' + inv[i].qty : ''}` : '', 'wf-name', 'width:100%')}</div>`).join('');
+
+      const featureRows = Array.from({ length: 3 }, () => `
+        <div class="wf-line">${inp('', 'wf-name', 'width:100%')}</div>`).join('');
+
+      const noteRows = Array.from({ length: 5 }, () => `
+        <div class="wf-line">${inp('', 'wf-name', 'width:100%')}</div>`).join('');
+
+      const title = String(ch.name || 'Character').replace(/[<>&"]/g, '');
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title} — ${blank ? 'Worksheet' : 'Fillable Form'}</title>
+<style>
+@page{size:A4;margin:10mm}
+*{box-sizing:border-box}
+body{margin:0;padding:6px 10px;font:11pt/1.3 Georgia,"Times New Roman",serif;background:#fff;color:#222}
+.wf-title{font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:#6a5420;font-weight:700;border-bottom:1px solid #ccc;margin:10px 0 4px}
+.wf-note{font-size:.72rem;color:#8a7a5a;border:1px dashed #c4a35a;border-radius:6px;padding:4px 6px;margin:4px 0}
+.wf-lbl-row{display:flex;align-items:center;gap:6px;margin:3px 0}
+.wf-lbl-row>span{min-width:11em;font-size:.72rem;color:#555;text-transform:uppercase;letter-spacing:.04em}
+.wf-inp{border:none;border-bottom:1px solid #999;background:transparent;font:inherit;padding:2px 4px;min-width:2.5em}
+.wf-num{width:3em;text-align:center}
+.wf-name{min-width:6em}
+.wf-boxes{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.wf-box{border:1px solid #bbb;border-radius:6px;padding:4px 6px;text-align:center}
+.wf-box-lbl{font-size:.6rem;text-transform:uppercase;color:#6a5420;letter-spacing:.04em}
+.wf-box-row{display:flex;gap:4px;align-items:center;justify-content:center}
+.wf-slot-row,.wf-atk-row{display:flex;align-items:center;gap:5px;margin:3px 0;font-size:.85rem}
+.wf-slot-row>span,.wf-atk-row>span{font-size:.72rem;color:#555}
+.wf-line{margin:4px 0}
+.wf-skills{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;font-size:.8rem;margin:4px 0}
+.wf-skill{display:flex;gap:4px;align-items:center;white-space:nowrap}
+@media print{.wf-note{display:none!important}.wf-inp{border-bottom-color:#888}}
+</style></head><body>
+${blank || !ch.name ? '' : `<div class="wf-note">Editable copy — change any value, then print (Ctrl+P).</div>`}
+<div class="wf-title">Identity</div>
+<div class="wf-lbl-row"><span>Name</span>${inp(ch.name, 'wf-name', 'flex:1')}</div>
+<div class="wf-lbl-row"><span>Race · Class · Level</span>${inp(`${ch.race || ''}${classLevelsSummary(ch) ? ' · ' + classLevelsSummary(ch) : ''} · L${totalCharacterLevel(ch)}`, 'wf-name', 'flex:1')}</div>
+<div class="wf-lbl-row"><span>Player · Campaign</span>${inp(`${ch.player || ''}${ch.world ? ' · ' + ch.world : ''}`, 'wf-name', 'flex:1')}</div>
+<div class="wf-title">Combat Stats</div>
+<div class="wf-boxes">
+  <div class="wf-box"><div class="wf-box-lbl">AC</div>${inp(ch.ac, 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">HP Current</div>${inp(ch.hp, 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">HP Max</div>${inp(ch.hpMax, 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">Speed</div>${inp(ch.speed || '30 ft.', 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">Initiative</div>${inp(initStr, 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">Prof Bonus</div>${inp('+' + (ch.profBonus || 2), 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">Passive Perc</div>${inp(passivePer, 'wf-num')}</div>
+  <div class="wf-box"><div class="wf-box-lbl">Corruption</div>${inp(ch.corruption || 0, 'wf-num')}</div>
+</div>
+<div class="wf-title">Ability Scores</div>
+<div class="wf-boxes">${abBoxes}</div>
+<div class="wf-title">Spell Slots</div>
+${slotRows}${pactRow}
+<div class="wf-title">Attacks</div>
+<div class="wf-atk-row" style="font-size:.72rem;color:#6a5420;text-transform:uppercase"><span style="flex:1">Name</span><span>Bonus</span><span style="flex:1">Damage</span><span>Range</span></div>
+${atkRows}
+<div class="wf-title">Skills</div>
+<div class="wf-skills">${skillRows}</div>
+<div class="wf-title">Equipment</div>
+${equipRows}
+<div class="wf-title">Features &amp; Traits</div>
+${featureRows}
+<div class="wf-title">Notes</div>
+${noteRows}
+<script>setTimeout(function(){window.focus();window.print();},200);<\/script>
+</body></html>`;
+      openPrintWindow(html, title);
     } catch (err) {
       console.error(err);
       if (typeof toast === 'function') toast('Print failed: ' + (err && err.message ? err.message : err));
@@ -11917,6 +12134,7 @@ setTimeout(function(){window.focus();window.print();},280);
         card.className = 'character-card sheet-card';
         card.innerHTML = characterCardHtml(ch, badge, kind);
 card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacterSheet(ch));
+        card.querySelector('.preview-char')?.addEventListener('click', () => viewSheetPreview(ch));
         card.querySelector('.edit-char').addEventListener('click', () => promptCharacter(raw));
         card.querySelector('.level-up-char')?.addEventListener('click', () => openLevelUpDialog(raw, raw));
         card.querySelector('.delete-char').addEventListener('click', async () => {
@@ -11951,6 +12169,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
         card.className = 'character-card sheet-card villain-card';
         card.innerHTML = characterCardHtml(ch, 'Villain', 'villain');
         card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacterSheet(ch));
+        card.querySelector('.preview-char')?.addEventListener('click', () => viewSheetPreview(ch));
         card.querySelector('.edit-char').addEventListener('click', () => promptVillain(raw));
         card.querySelector('.level-up-char')?.addEventListener('click', () => openLevelUpDialog(raw, raw));
         card.querySelector('.delete-char').addEventListener('click', async () => {
