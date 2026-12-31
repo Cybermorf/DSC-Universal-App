@@ -293,6 +293,7 @@
     cha: ['charisma', 'npc_charisma', 'cha', 'npc_cha'],
     ac: ['npc_ac', 'ac', 'armor_class', 'npc_armor_class'],
     hp: ['npc_hp', 'hp', 'hit_points', 'health', 'npc_health', 'current_hp'],
+    hpMax: ['npc_hp_max', 'hp_max', 'hit_points_max', 'max_hp'],
     speed: ['npc_speed', 'speed', 'movement', 'npc_movement', 'move'],
     init: ['npc_init_bonus', 'init_bonus', 'initiative', 'npc_initiative', 'init'],
     level: ['npc_level', 'level', 'char_level', 'npc_character_level'],
@@ -304,6 +305,12 @@
     var bag = roll20AttrBag(doc);
     function pick(field) { return roll20Pick(bag, R2_CANDIDATES[field] || []); }
     var hp = roll20Hp(pick('hp'));
+    if (hp && hp.max == null) {
+      // our Roll20 export writes npc_hp_max as a separate attribute; sheets
+      // that split current/max lose hpMax otherwise (falls back to current).
+      var mx = roll20Num(pick('hpMax'), null);
+      if (mx != null) hp.max = mx;
+    }
     var keys = Object.keys(bag);
     var npcHits = keys.filter(function (k) { return /^npc_/i.test(k); }).length;
     var pcHits = keys.filter(function (k) {
@@ -414,6 +421,8 @@
     if (di.length) sys.traits.di = { value: di };
     if (dv.length) sys.traits.dv = { value: dv };
     return {
+      // carry the tracker id so re-imports merge (by _id) instead of duplicating
+      _id: str(n.id || n.characterId) || undefined,
       name: str(n.name) || 'Character',
       type: (n.type === 'npc' || str(n.player) === 'NPC') ? 'npc' : 'character',
       flags: { dnd5e: { vttFormat: 'foundry-dnd5e' } },
@@ -428,6 +437,8 @@
   function exportRoll20Char(ch) {
     var n = ch || {};
     return {
+      // carry the tracker id so re-imports merge instead of duplicating
+      id: str(n.id || n.characterId) || undefined,
       _vtt_format: 'roll20',
       _vtt_npc: (n.type === 'npc' || str(n.player) === 'NPC') ? true : false,
       character_name: str(n.name) || 'Character',
