@@ -216,8 +216,13 @@ Goal: one canonical data layer, no drift, before any UI work.
    choice persists across reloads in `dsc_cs_panel_state_v1` — global per
    section, not per character, so preferences follow the sheet layout.
    Print output stays fully expanded by design since it is a separate
-   document. The expander-grid half — class/subclass/feature/equipment
-   choice pickers — is still open.)**
+   document. The expander-grid half shipped too: race selection and the
+   level-up class picker are grouped tile grids over hidden mirror
+   selects, so every existing change-listener keeps working unchanged.
+   The multiclass editor rows and the equipment browser keep their
+   current controls (search + list) since converting them would need
+   deeper wiring rework; the feature-choice pickers arrive with the
+   class feature/ASI editor work.)**
 4. Global quick search across all catalogs.
 5. Card-based sheet preview with print/fillable-sheet output.
 6. Merge and modernise the three stylesheets (~200 KB total) into one theme
