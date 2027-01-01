@@ -2315,6 +2315,14 @@ function requestMapVideoFromPeers() {
         viewName = 'combat';
       }
     }
+    // Players never enter DM views. The player shell hides DM UI, but this
+    // clamp also stops any stray call (action relay, deep link, race at boot)
+    // from landing a player on a DM view. Players keep map, their own connect
+    // page, and the player home.
+    if (typeof isPlayerRole === 'function' && isPlayerRole()) {
+      const playerAllowed = ['map', 'player-home', 'player-connect'];
+      if (playerAllowed.indexOf(viewName) === -1) viewName = 'player-home';
+    }
     if (viewName === 'map') {
       try {
         if (typeof initBattleMapUi === 'function') initBattleMapUi();

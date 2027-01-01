@@ -192,6 +192,36 @@ function mergeDoc(stored, inc, clientId) {
   return { accept: false, rev: stored.rev || 1 };
 }
 
+// ─── Player-scoped campaign data (role-aware sync) ──────────────────────────
+// Campaign sections that are DM-only. Player clients pull a redacted campaign
+// (these keys are stripped server-side) and their pushes are merged so a player
+// can never overwrite the DM's copy of these sections. Bundled reference data
+// (bestiary, umbrarians, DSC classes, spells/equipment) ships inside the client
+// bundle and is not campaign data — sync cannot withhold it; hiding those views
+// is client-side. Mirror this list and these helpers if a Cloudflare worker
+// backend is added, so both backends enforce the same policy.
+const DM_ONLY_CAMPAIGN_FIELDS = ['villains', 'factions', 'forces', 'sessions', 'notes'];
+
+function redactCampaignData(data) {
+  if (!data || typeof data !== 'object') return data;
+  const out = Object.assign({}, data);
+  for (const f of DM_ONLY_CAMPAIGN_FIELDS) delete out[f];
+  return out;
+}
+
+// A player's campaign push carries only player-visible sections (the DM-only
+// ones were redacted when they pulled). Restore the DM-only sections from the
+// stored DM-owned copy so a player push cannot erase DM data.
+function mergePlayerCampaign(storedData, incomingData) {
+  const out = Object.assign({}, incomingData || {});
+  const src = storedData || {};
+  for (const f of DM_ONLY_CAMPAIGN_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(src, f)) out[f] = src[f];
+    else delete out[f];
+  }
+  return out;
+}
+
 function activePeers(room) {
   const cutoff = now() - PEER_TTL_MS;
   const out = {};
@@ -371,9 +401,18 @@ const server = http.createServer((req, res) => {
 
   if (p === '/api/state' && req.method === 'GET') {
     const since = parseInt(q.get('since') || '0', 10) || 0;
+    // Player clients pull a redacted campaign: DM-only sections are withheld.
+    // Role is self-declared (query param, else the peer registry recorded at
+    // ping) — correct for the app's player join links, not secrecy against a
+    // hand-rolled client holding the shared sync key.
+    const peerRole = String((room.peers[clientId] || {}).role || '');
+    const asPlayer = q.get('role') === 'player' || q.get('as') === 'player' || peerRole === 'player';
     const campaigns = [], diceHistory = [];
     for (const [id, d] of Object.entries(room.docs.campaigns)) {
-      if (!since || (d.updatedAt || 0) > since) campaigns.push({ id, updatedAt: d.updatedAt || 0, rev: d.rev || 1, data: d.data });
+      if (!since || (d.updatedAt || 0) > since) {
+        const data = asPlayer ? redactCampaignData(d.data) : d.data;
+        campaigns.push({ id, updatedAt: d.updatedAt || 0, rev: d.rev || 1, data });
+      }
     }
     for (const [id, d] of Object.entries(room.docs.diceHistory)) {
       if (!since || (d.updatedAt || 0) > since) diceHistory.push({ id, updatedAt: d.updatedAt || 0, rev: d.rev || 1, data: d.data });
@@ -388,6 +427,11 @@ const server = http.createServer((req, res) => {
     readBody(req, (body) => {
       if (!body || !Array.isArray(body.docs)) { sendJson(res, 400, { ok: false, error: 'bad body' }); return; }
       const pushClient = body.clientId || clientId;
+      // A player's campaign push must not overwrite DM-only sections. Detect the
+      // pusher's role (declared on the request, else the peer registry from ping)
+      // and merge the DM fields back from the stored copy for player pushes.
+      const pushRole = String(body.role || '') || String((room.peers[pushClient] || {}).role || '');
+      const isPlayerPush = pushRole === 'player';
       const accepted = [], rejected = [];
       for (const doc of body.docs) {
         const coll = doc.collection === 'diceHistory' ? 'diceHistory' : 'campaigns';
@@ -396,7 +440,10 @@ const server = http.createServer((req, res) => {
         const stored = room.docs[coll][id];
         const m = mergeDoc(stored, doc, pushClient);
         if (m.accept) {
-          room.docs[coll][id] = { updatedAt: doc.updatedAt || now(), rev: m.rev, clientId: pushClient, data: doc.data };
+          const data = (isPlayerPush && coll === 'campaigns')
+            ? mergePlayerCampaign(stored && stored.data, doc.data)
+            : doc.data;
+          room.docs[coll][id] = { updatedAt: doc.updatedAt || now(), rev: m.rev, clientId: pushClient, data };
           accepted.push(coll + ':' + id);
         } else {
           rejected.push(coll + ':' + id);

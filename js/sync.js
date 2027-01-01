@@ -143,7 +143,8 @@
     if (S.state !== 'connected' || !S.cfg) return 0;
     try {
       const st = await api('/api/state?room=' + encodeURIComponent(S.cfg.room) +
-        '&since=0&clientId=' + clientId());
+        '&since=0&clientId=' + clientId() +
+        '&role=' + encodeURIComponent(typeof window.DSCSyncRole === 'function' ? window.DSCSyncRole() : ''));
       if (st.serverTime) S.lastSyncAt = Math.max(S.lastSyncAt, st.serverTime);
       let applied = 0;
       for (const doc of st.campaigns || []) applied += applyDoc('campaigns', doc);
@@ -259,7 +260,8 @@
     try {
       const res = await api('/api/push?room=' + encodeURIComponent(S.cfg.room), {
         method: 'POST',
-        body: { clientId: clientId(), docs },
+        body: { clientId: clientId(), docs,
+                role: typeof window.DSCSyncRole === 'function' ? window.DSCSyncRole() : '' },
       });
       if (res.serverTime) S.lastSyncAt = Math.max(S.lastSyncAt, res.serverTime);
       for (const ref of res.accepted || []) {
