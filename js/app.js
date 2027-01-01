@@ -2323,6 +2323,9 @@ function requestMapVideoFromPeers() {
       const playerAllowed = ['map', 'player-home', 'player-connect'];
       if (playerAllowed.indexOf(viewName) === -1) viewName = 'player-home';
     }
+    // Umbrarian gate: the tab/view stay hidden until the DM enables the flag,
+    // so any call to enter them redirects to Overview instead.
+    if (viewName === 'umbrarians' && typeof umbrariansEnabled === 'function' && !umbrariansEnabled()) viewName = 'overview';
     if (viewName === 'map') {
       try {
         if (typeof initBattleMapUi === 'function') initBattleMapUi();
@@ -2366,6 +2369,12 @@ function requestMapVideoFromPeers() {
     else if (viewName === 'notes') renderNotes();
     else if (viewName === 'sync') renderSyncPanel();
     else if (viewName === 'player-home') { try { renderPlayerHome(); } catch (e) {} }
+    // Remember the DM tab so a reload lands back where the user was. Players
+    // and the map pop-out keep their own landing views and must not overwrite
+    // the saved DM tab.
+    if (!(typeof isPlayerRole === 'function' && isPlayerRole()) && !(typeof isMapPopoutMode === 'function' && isMapPopoutMode())) {
+      try { localStorage.setItem('dsc_last_view', viewName); } catch (e) {}
+    }
   }
 
   function updateNavEnabled() {
@@ -2509,7 +2518,41 @@ function requestMapVideoFromPeers() {
     if (!Array.isArray(c.forces)) c.forces = [];
     if (!Array.isArray(c.sessions)) c.sessions = [];
     if (!c.combat || typeof c.combat !== 'object') c.combat = { round: 1, turnIndex: 0, combatants: [], selectedIndex: 0 };
+    if (typeof c.umbrariansEnabled !== 'boolean') c.umbrariansEnabled = false;
     return c;
+  }
+
+  // ─── Umbrarian gate (TODO: remote DM enable) ──────────────────────────────
+  // The Umbrarians reference ships in the client bundle but its tab/view stay
+  // hidden until the DM flips c.umbrariansEnabled on the (synced) campaign.
+  function umbrariansEnabled() {
+    const c = getActive();
+    return !!(c && c.umbrariansEnabled);
+  }
+  function applyUmbrarianGate() {
+    const on = umbrariansEnabled();
+    const tab = document.querySelector('.app-tab[data-view="umbrarians"]');
+    if (tab) tab.classList.toggle('umbrarian-gated', !on);
+    const view = document.getElementById('view-umbrarians');
+    if (view) {
+      view.classList.toggle('umbrarian-gated', !on);
+      if (!on && view.classList.contains('active')) { try { setView('overview'); } catch (e) {} }
+    }
+  }
+  function bindUmbrarianToggle() {
+    const el = document.getElementById('umbrarians-enabled-toggle');
+    if (!el || el.dataset.bound) return;
+    el.dataset.bound = '1';
+    el.addEventListener('change', () => {
+      const c = getActive();
+      if (!c) return;
+      ensureCampaignShape(c);
+      c.umbrariansEnabled = !!el.checked;
+      c.updatedAt = new Date().toISOString();
+      save(); // queues the sync push — the flag reaches every client in the room
+      applyUmbrarianGate();
+      toast(c.umbrariansEnabled ? 'Umbrarians reference enabled' : 'Umbrarians reference hidden');
+    });
   }
 
   async function promptNewCampaign(existing = null) {
@@ -2658,6 +2701,8 @@ function requestMapVideoFromPeers() {
     $('#campaign-goals').value = c.goals || '';
 
     ensureCampaignShape(c);
+    const umbr = $('#umbrarians-enabled-toggle');
+    if (umbr) { umbr.checked = !!c.umbrariansEnabled; bindUmbrarianToggle(); applyUmbrarianGate(); }
     // Tile-based home dashboard (Phase 2 item 2): at-a-glance summary tiles
     // that double as quick navigation into each view.
     const dash = $('#dash-grid');
@@ -21770,6 +21815,9 @@ function renderUmbrarians() {
   }
 
   function refreshSyncViews() {
+    // A remote campaign update may have flipped the umbrarians flag — re-apply
+    // the gate before re-rendering the active view.
+    try { applyUmbrarianGate(); } catch (e) {}
     const active = document.querySelector('.view.active');
     if (!active || !active.id) return;
     const renderers = {
@@ -21976,6 +22024,7 @@ function escapeHtml(str) {
     try { applyPlayerShell(); } catch (e) { console.warn('applyPlayerShell', e); }
     try { applyMapPopoutMode(); } catch (e) {}
     try { wireRoleToggle(); } catch (e) { console.warn('wireRoleToggle', e); }
+    try { bindUmbrarianToggle(); applyUmbrarianGate(); } catch (e) { console.warn('umbrarian gate', e); }
     try { wirePlayerHome(); } catch (e) { console.warn('wirePlayerHome', e); }
     try { wireQuickSearch(); } catch (e) { console.warn('wireQuickSearch', e); }
     document.getElementById('combat-map-popout-btn')?.addEventListener('click', () => openMapPopout());
@@ -22013,7 +22062,13 @@ function escapeHtml(str) {
       if (!popout && !playerShell) {
         ensureCombatWorkspace();
         updateNavEnabled();
-        setView('combat');
+        // Persistent DM tabs: restore the last selected view if it is still a
+        // valid one; fall back to combat otherwise. Views that need an active
+        // campaign self-heal to 'campaigns' via their render guards.
+        let saved = null;
+        try { saved = localStorage.getItem('dsc_last_view'); } catch (e) {}
+        const allowed = ['combat', 'tools', 'map', 'campaigns', 'overview', 'sessions', 'party', 'bestiary', 'umbrarians', 'dsc-classes', 'factions', 'forces', 'notes', 'sync'];
+        setView(saved && allowed.indexOf(saved) !== -1 ? saved : 'combat');
       } else if (popout) {
         updateNavEnabled();
         // pop-out: stay on map only

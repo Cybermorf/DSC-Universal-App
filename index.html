@@ -149,7 +149,7 @@
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/></svg>
         </button>
         <button id="dice-toggle" class="icon-btn dice-btn" aria-label="Dice Roller" title="Dice Roller">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.5" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.5" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 2l10 6v8l-10 6-10-6V6z"/><path d="M12 8l4 4-4 4-4-4z"/><path d="M2 6l6 2M22 6l-6 2M2 18l6-2M22 18l-6-2M12 2v6M12 22v-6"/></svg>
         </button>
       </div>
     </header>
@@ -241,6 +241,11 @@
           <div class="card span-2">
             <h3>Key Goals &amp; Hooks</h3>
             <textarea id="campaign-goals" rows="4" placeholder="Player goals, GM hooks, prophecies, open questions..."></textarea>
+          </div>
+          <div class="card">
+            <h3>Campaign Options</h3>
+            <label class="checkbox-label"><input type="checkbox" id="umbrarians-enabled-toggle" /> Show Umbrarians reference</label>
+            <p class="muted small">The Umbrarians tab stays hidden until enabled here. The flag is campaign data, so it syncs to every client in the room.</p>
           </div>
         </div>
         <div class="dash-grid" id="dash-grid" aria-label="Campaign dashboard"></div>
