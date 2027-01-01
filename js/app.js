@@ -2098,6 +2098,12 @@ function requestMapVideoFromPeers() {
       if (!state.campaigns.length && typeof isMapPopoutMode === 'function' && isMapPopoutMode()) {
         return null;
       }
+      // Player devices must not mint a local campaign either: their roster sync
+      // has to target the DM's campaign pulled from the server. A blank local
+      // copy would sync as a separate doc and orphan the player's characters.
+      if (!state.campaigns.length && typeof isPlayerApp === 'function' && isPlayerApp()) {
+        return null;
+      }
       if (!state.campaigns.length) {
         const id = typeof uid === 'function' ? uid() : ('c' + Date.now());
         state.campaigns = [{
@@ -11450,8 +11456,12 @@ ${noteRows}
   async function promptCharacter(existing = null) {
     const c = getActive();
     // Player Companion: no DM workspace required — the save lands in the
-    // player's own store so they can build characters autonomously.
-    const playerStoreMode = !c && isPlayerApp();
+    // player's own store so they can build characters autonomously. This must
+    // hold even when a synced campaign is active on the player's device:
+    // new characters (and edits of the player's own store copies) never go
+    // into the DM party roster.
+    const playerStoreMode = isPlayerApp() &&
+      (!existing || getPlayerChars().some(x => x.id === existing.id));
     if (!c && !playerStoreMode) return;
 
     const ch = existing ? normalizeCharacter(existing) : normalizeCharacter({ level: 1, str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10, ac: 10, speed: '30 ft.', profBonus: 2 });
@@ -11630,7 +11640,7 @@ ${noteRows}
           skillsText = checked.join(', ');
         }
         const primary = mcList[0] || {};
-        const data = {
+        let data = { // let: mergeCharacterFormExtras below returns a merged copy
           name,
           player: playerVal,
           avatar: ($('#m-avatar-data')?.value || window.__draftAvatar || ''),
@@ -16280,7 +16290,7 @@ card.querySelector('.view-sheet')?.addEventListener('click', () => viewCharacter
       const combat = c ? getCombat(c) : null;
       if (!combat) return;
       if (!Array.isArray(combat.sharedLog)) combat.sharedLog = [];
-      const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
       const entry = {
         t: stamp,
         text: msg,
@@ -21270,7 +21280,7 @@ function renderUmbrarians() {
       total,
       detail,
       label: label || `${count}d${sides}${modStr}`,
-      time: new Date().toLocaleTimeString(),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }),
     };
 
     state.diceHistory.unshift(entry);
@@ -21885,6 +21895,28 @@ function renderUmbrarians() {
   function wireSyncPanel() {
     if (window.__syncPanelWired) return;
     window.__syncPanelWired = true;
+    // DM passcode card: set/change the passcode that guards the player page's
+    // hidden DM switch. Hash-only storage; syncs with the campaign.
+    const passIn = $('#sync-dm-pass');
+    const passBtn = $('#sync-dm-pass-btn');
+    const passStatus = $('#sync-dm-pass-status');
+    if (passStatus) {
+      const gate = getDmGate();
+      passStatus.textContent = (gate && gate.hash)
+        ? 'Passcode set — the hidden switch on the player page now asks for it.'
+        : 'No passcode set yet — the player-page DM switch is closed.';
+    }
+    if (passBtn) passBtn.addEventListener('click', () => {
+      const val = ((passIn && passIn.value) || '').trim();
+      if (!val) { if (passStatus) passStatus.textContent = 'Enter a passcode first.'; return; }
+      setDmGate(val);
+      if (passIn) passIn.value = '';
+      const gate = getDmGate();
+      if (passStatus) passStatus.textContent = (gate && gate.hash)
+        ? 'Passcode set — the hidden switch on the player page now asks for it.'
+        : 'Could not store the passcode.';
+      if (typeof toast === 'function') toast('DM passcode updated.');
+    });
     const connectBtn = $('#sync-connect-btn');
     const disconnectBtn = $('#sync-disconnect-btn');
     const pushBtn = $('#sync-push-btn');
@@ -23024,8 +23056,22 @@ function escapeHtml(str) {
   // sessionStorage, so the two never clobber each other.
   const DSC_ROLE_KEY = 'dsc_unified_role';
   function getAppRole() {
-    try { return localStorage.getItem(DSC_ROLE_KEY) === 'player' ? 'player' : 'dm'; }
-    catch (e) { return 'dm'; }
+    try {
+      try {
+        const q = new URLSearchParams(location.search);
+        // Player join links carry role=player AND mapPopout=1 — the role
+        // param wins; a bare map pop-out (no role param) is the DM's map.
+        if (String(q.get('role') || '').toLowerCase() === 'player') return 'player';
+        if (q.get('mapPopout') === '1' || q.get('mapPopout') === 'true') return 'dm';
+      } catch (e) {}
+      const v = localStorage.getItem(DSC_ROLE_KEY);
+      if (v === 'player') return 'player';
+      if (v === 'dm') return 'dm';
+      // First open with no stored role: the Player Companion page is the
+      // default landing. The DM flips once via the (passcode-guarded) switch
+      // and the choice persists from then on.
+      return 'player';
+    } catch (e) { return 'player'; }
   }
   function setAppRole(role) {
     try { localStorage.setItem(DSC_ROLE_KEY, role === 'player' ? 'player' : 'dm'); } catch (e) {}
@@ -23059,6 +23105,84 @@ function escapeHtml(str) {
   // setView() so the toggle is fully reversible (CSS classes only — never strips DOM
   // like applyPlayerShell does). One marker class (dsc-app-player) tells the CSS to
   // re-show the header bar so the toggle stays reachable to switch back.
+  // ─── DM passcode gate ─────────────────────────────────────────────────
+  // Deters casual access to the DM workspace from the player page: the hidden
+  // icon-only switch asks for a passcode the players were never told. Only a
+  // salted hash is stored (campaign copy syncs it to players for verification;
+  // a standalone player install has no hash, so its switch stays locked).
+  // Not a cryptographic lock — a determined player with devtools can still
+  // bypass any client-side gate; this is a speed bump, not a wall.
+  const DSC_DM_GATE_KEY = 'dsc_dm_gate';
+  function dmGateHash(pass, salt) {
+    // Salted FNV-style mix, iterated. Pure JS so it also works from file://
+    // (crypto.subtle is unavailable in non-secure contexts).
+    let h1 = 0x811c9dc5 >>> 0, h2 = 0x1000193 >>> 0;
+    const s = String(pass || '') + '|' + String(salt || '');
+    for (let r = 0; r < 256; r++) {
+      for (let i = 0; i < s.length; i++) {
+        const code = s.charCodeAt(i) + r;
+        h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+        h2 = Math.imul(h2 ^ ((code * 31) | 0), 0x85ebca6b) >>> 0;
+      }
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
+  function getDmGate() {
+    // Campaign copies win (they sync to player devices); local store is the
+    // standalone fallback for a DM with no campaign yet. A device can hold
+    // several campaigns — scan all of them, active first, so a gate stored
+    // on any campaign is found.
+    try {
+      const cs = (state && state.campaigns) || [];
+      const active = cs.find(c => c.id === state.activeCampaignId) || cs[0];
+      for (const c of [active].concat(cs.filter(x => x !== active))) {
+        if (c && c.dmGate && c.dmGate.hash && c.dmGate.salt) return c.dmGate;
+      }
+    } catch (e) {}
+    try { return JSON.parse(localStorage.getItem(DSC_DM_GATE_KEY) || 'null'); }
+    catch (e) { return null; }
+  }
+  function setDmGate(pass) {
+    const salt = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+    const gate = { salt: salt, hash: dmGateHash(pass, salt) };
+    try { localStorage.setItem(DSC_DM_GATE_KEY, JSON.stringify(gate)); } catch (e) {}
+    try {
+      const c = getActive();
+      if (c) { c.dmGate = gate; if (typeof save === 'function') save(); }
+    } catch (e) {}
+    return gate;
+  }
+  function askDmPasscode(onResult) {
+    const gate = getDmGate();
+    if (!gate || !gate.hash || !gate.salt) {
+      // Bootstrap: no passcode exists yet, so there is nothing to verify
+      // against — the switch is free. The DM sets the passcode from Sync
+      // first; from that moment on the player page stays locked. (A standalone
+      // player install never sees DM data anyway — it has no campaign.)
+      onResult(true);
+      return;
+    }
+    openModal({
+      title: 'DM passcode',
+      bodyHtml: '<p class="muted small">Enter the DM passcode to open the DM workspace.</p>' +
+        '<div class="field"><label>Passcode</label><input type="password" id="m-dm-pass" autocomplete="off" /></div>' +
+        '<p class="muted small" id="m-dm-pass-err"></p>',
+      confirmText: 'Unlock DM',
+      onConfirm: function () {
+        const el = document.getElementById('m-dm-pass');
+        const val = (el && el.value) || '';
+        if (dmGateHash(val, gate.salt) === gate.hash) { onResult(true); return true; }
+        const err = document.getElementById('m-dm-pass-err');
+        if (err) err.textContent = 'Wrong passcode — the DM workspace stays closed.';
+        return false; // keep the modal open for another try
+      },
+      afterOpen: function () {
+        const el = document.getElementById('m-dm-pass');
+        if (el) el.focus();
+      }
+    });
+  }
+
   function wireRoleToggle() {
     const btn = document.getElementById('role-toggle-btn');
     if (!btn) return;
@@ -23091,7 +23215,10 @@ function escapeHtml(str) {
         html.classList.remove('dsc-app-player');
         body.classList.remove('vtt-player');
         body.classList.remove('dsc-app-player');
-        // Restore the combat view (DM's primary view).
+        // Restore the combat view (DM's primary view). A first-open device may
+        // land as player and never have built the combat workspace — make sure
+        // it exists before restoring the view.
+        try { if (typeof ensureCombatWorkspace === 'function') ensureCombatWorkspace(); } catch (e) {}
         try { if (typeof setView === 'function') setView('combat'); } catch (e) {}
       }
     }
@@ -23110,6 +23237,16 @@ function escapeHtml(str) {
     refreshLabel();
     btn.addEventListener('click', function () {
       const next = getAppRole() === 'player' ? 'dm' : 'player';
+      // Player → DM needs the passcode; DM → Player is always free.
+      if (next === 'dm') {
+        askDmPasscode(function (ok) {
+          if (!ok) return;
+          setAppRole('dm');
+          applyPlayerShellClass(false);
+          refreshLabel();
+        });
+        return;
+      }
       setAppRole(next);
       applyPlayerShellClass(next === 'player');
       refreshLabel();
@@ -23219,7 +23356,6 @@ function escapeHtml(str) {
     };
     const bind = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
     bind('#ph-new-btn', () => { try { promptCharacter(); } catch (e) { console.warn(e); } });
-    bind('#ph-rail-new', () => { try { promptCharacter(); } catch (e) { console.warn(e); } });
     bind('#ph-rail-levelup', () => needSel(ch => { try { promptCharacter(ch); } catch (e) { console.warn(e); } }));
     bind('#ph-rail-sheet', () => needSel(ch => { try { viewSheetPreview(ch); } catch (e) { console.warn(e); } }));
     bind('#ph-rail-connect', () => { try { setView('player-connect'); } catch (e) {} });
@@ -27358,11 +27494,25 @@ function paintMapFrame() {
     try { bindMapMediaInputs(); } catch (e) { console.error(e); }
   }
 
+  // Boot screen: fade it out once init() has finished — and unconditionally
+  // after 10s so a slow or failed boot can never strand the user on a blank
+  // overlay.
+  function hideBootScreen() {
+    const el = document.getElementById('boot-screen');
+    if (!el || el.classList.contains('boot-done')) return;
+    const msg = document.getElementById('boot-msg');
+    if (msg) msg.textContent = 'Ready.';
+    el.classList.add('boot-done');
+    setTimeout(function () { if (el && el.parentNode) el.parentNode.removeChild(el); }, 600);
+  }
+  setTimeout(hideBootScreen, 10000); // safety net
   if (document.readyState === 'loading') {
     try { const ve = document.getElementById('app-version'); if (ve && typeof APP_VERSION !== 'undefined') ve.textContent = 'v' + APP_VERSION; } catch (e) {}
-  document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', function () {
+      try { init(); } finally { setTimeout(hideBootScreen, 60); }
+    });
   } else {
-    init();
+    try { init(); } finally { setTimeout(hideBootScreen, 60); }
   }
 })();
 

@@ -16,7 +16,7 @@
       if (isPlayer) document.documentElement.classList.add('vtt-player');
       document.documentElement.style.background = '#0e0c0a';
       function killChrome(){
-        // Always strip nav chrome on shared/player maps β€” keep only map + combatants (+ player panel)
+        // Always strip nav chrome on shared/player maps — keep only map + combatants (+ player panel)
         var sels = [
           '#menu-toggle', '.menu-toggle', 'button[aria-label="Menu"]', 'button[title="Menu"]',
           '#sidebar-collapse-btn', '.sidebar-collapse-btn',
@@ -63,20 +63,30 @@
 
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="description" content="Companion app for The Dark Sun Chronicles Dungeon Master's Guide β€” Autonomous 5e combat tracker for DSC and official material." />
+  <meta name="description" content="Companion app for The Dark Sun Chronicles Dungeon Master's Guide — Autonomous 5e combat tracker for DSC and official material." />
   <meta name="theme-color" content="#0c0a09" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Cybervlachos's Combat Tracker <span class="app-version" id="app-version">v1.4.0</span></title>
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>β€</text></svg>" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚔</text></svg>" />
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body data-app="combat-tracker">
 
+  <!-- Boot / loading screen — shown until the app finishes initialising -->
+  <div id="boot-screen" aria-label="Loading">
+    <div class="boot-inner">
+      <div class="boot-icon">⚔</div>
+      <div class="boot-title">Cybervlachos Combat Tracker</div>
+      <div class="boot-bar"><div class="boot-bar-fill"></div></div>
+      <div class="boot-msg" id="boot-msg">Preparing your workspace…</div>
+    </div>
+  </div>
+
   <div id="player-landing" class="player-landing hidden" aria-live="polite">
     <div class="player-landing-card">
-      <div class="pl-brand">β€ Cybervlachos</div>
+      <div class="pl-brand">⚔ Cybervlachos</div>
       <h1>Join Battle Map</h1>
       <p class="muted">Enter the room code from your DM to open the shared map.</p>
       <label for="player-room-input">Room code</label>
@@ -107,7 +117,7 @@
           if (err) err.textContent = 'Sync is required to join — connect to your DM server first (Server login card), then enter the map.';
           return;
         }
-        if (err) err.textContent = 'Opening mapβ€¦';
+        if (err) err.textContent = 'Opening map…';
         var url = new URL(window.location.href);
         url.searchParams.set('role', 'player');
         url.searchParams.set('room', code);
@@ -133,7 +143,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18M3 6h18M3 18h18"/></svg>
         </button>
         <div class="brand">
-          <span class="brand-icon">β€</span>
+          <span class="brand-icon">⚔</span>
           <div class="brand-text">
             <span class="brand-title">Cybervlachos</span>
             <span class="brand-sub">Combat Tracker</span>
@@ -143,6 +153,7 @@
       <div class="header-right">
         <div id="active-campaign-badge" class="campaign-badge hidden"></div>
         <button id="role-toggle-btn" class="icon-btn role-toggle-btn" type="button" aria-label="Switch to Player view" title="Switch to Player view" style="width:auto;min-width:46px;padding:0 10px;font-size:12px;font-weight:600">
+          <svg class="role-toggle-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3L4 7l4 4"/><path d="M4 7h16"/><path d="M16 21l4-4-4-4"/><path d="M20 17H4"/></svg>
           <span id="role-toggle-label" class="role-toggle-label">DM</span>
         </button>
         <button id="quick-search-btn" class="icon-btn quick-search-btn" aria-label="Quick Search" title="Quick Search (Ctrl+K)">
@@ -181,7 +192,7 @@
     <!-- Sidebar shell — the DM nav moved to the top tab bar, but the popout
          and player clients strip/hide #sidebar by id, so the element stays
          (empty) in the DOM for them. -->
-    <button type="button" id="sidebar-collapse-btn" class="sidebar-collapse-btn" title="Hide/show menu" aria-label="Toggle menu">β°</button>
+    <button type="button" id="sidebar-collapse-btn" class="sidebar-collapse-btn" title="Hide/show menu" aria-label="Toggle menu">☰</button>
     <aside id="sidebar" class="sidebar" aria-hidden="true"></aside>
 
     <!-- Main Content -->
@@ -326,7 +337,7 @@
         <div class="combat-toolbar">
           <div class="combat-meta">
             <span class="stat-pill">Round <strong id="combat-round">1</strong></span>
-            <span class="stat-pill" id="combat-turn-label">β€”</span>
+            <span class="stat-pill" id="combat-turn-label">—</span>
           </div>
           <div id="combat-turn-banner" class="combat-turn-banner" hidden></div>
           <div class="stat-pills" style="display:none">
@@ -338,7 +349,7 @@
             <button id="combat-add-bestiary-btn" class="btn secondary">+ From Bestiary</button>
             <button id="combat-quick-add-btn" class="btn secondary">Quick Add</button>
             <button type="button" class="btn secondary" id="combat-oa-btn" title="Grant selected combatant an Opportunity Attack (reaction) vs selected target">Opportunity Attack</button>
-            <button id="combat-random-enc-btn" class="btn primary">π² Random Encounter</button>
+            <button id="combat-random-enc-btn" class="btn primary">🏲 Random Encounter</button>
             <button id="combat-roll-init-btn" class="btn secondary">Roll Init</button>
             <button id="combat-sort-btn" class="btn secondary">Sort by Init</button>
             <button id="combat-end-round-btn" class="btn secondary" title="Advance to next initiative">End Turn / Next</button>
@@ -664,6 +675,17 @@
         </div>
 
         <div class="card sync-card">
+          <h3>DM passcode</h3>
+          <p class="muted small">Guards the hidden Player⇄DM switch on the player page, so players cannot open the DM workspace. Only a salted hash is stored — never the passcode itself — and it syncs with the campaign. On a standalone (downloaded) copy, a player's fresh install has no hash, so the switch stays locked.</p>
+          <label for="sync-dm-pass">Passcode</label>
+          <input id="sync-dm-pass" type="password" placeholder="Choose something players were never told" autocomplete="off" />
+          <div class="sync-btn-row">
+            <button id="sync-dm-pass-btn" class="btn secondary">Set / change passcode</button>
+            <span class="muted small" id="sync-dm-pass-status"></span>
+          </div>
+        </div>
+
+        <div class="card sync-card">
           <h3>Run a local server</h3>
           <p class="muted small">From the app folder, in a terminal. The server prints a ready-to-paste player link; add <code>--tunnel</code> to expose it beyond your local network via a Cloudflare tunnel.</p>
           <pre class="sync-cmd" id="sync-cmd">node server/sync-server.cjs --room MYROOM</pre>
@@ -702,7 +724,6 @@
             <p id="ph-empty" class="ph-empty muted">No characters yet — hit <strong>NEW CHARACTER</strong> to build your first.</p>
           </div>
           <aside class="ph-rail">
-            <button type="button" class="btn primary ph-rail-btn" id="ph-rail-new">+ NEW CHARACTER</button>
             <button type="button" class="btn ph-rail-btn" id="ph-rail-levelup">LEVEL UP &amp; HP</button>
             <button type="button" class="btn ph-rail-btn" id="ph-rail-sheet">SHEET</button>
             <button type="button" class="btn ph-rail-btn" id="ph-rail-connect">CONNECT</button>
@@ -767,7 +788,7 @@
 
         <div class="card tool-card" style="margin-bottom:1rem">
           <h3>Party &amp; Roster</h3>
-          <p class="muted small" id="roster-io-status">Workspace roster: β€”</p>
+          <p class="muted small" id="roster-io-status">Workspace roster: —</p>
           <div class="tool-btns" style="flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem">
             <button type="button" class="btn primary" id="roster-export-btn">Export Roster JSON</button>
             <label class="muted small" style="display:flex;align-items:center;gap:0.35rem" title="Foundry: dnd5e actor documents, importable via Import Data. Roll20: attribute maps for the Campaign API (no character-create API there).">
@@ -780,7 +801,7 @@
             </label>
             <button type="button" class="btn secondary" id="roster-import-btn">Import Roster JSON</button>
             <button type="button" class="btn secondary" id="roster-l20-test-btn" title="Load expanded regression combat roster">Load L20 regression suite</button>
-            <button type="button" class="btn secondary" id="combat-regression-btn" title="Run one scripted round over a sandbox squad β€” attack budget, spell slots, saves, rage, concentration, legendary resistance, opportunity attacks. Your encounter is not touched. Also covers sheet mutations, role gating and the storage migration.">Run regression round</button>
+            <button type="button" class="btn secondary" id="combat-regression-btn" title="Run one scripted round over a sandbox squad — attack budget, spell slots, saves, rage, concentration, legendary resistance, opportunity attacks. Your encounter is not touched. Also covers sheet mutations, role gating and the storage migration.">Run regression round</button>
             <input type="file" id="roster-import-file" accept=".json,application/json" hidden />
             <label class="muted small" style="display:flex;align-items:center;gap:0.35rem">
               Mode
@@ -794,7 +815,7 @@
               Add to combat
             </label>
           </div>
-          <p class="muted small" style="margin-top:0.5rem">Compatible with DSC Toolkit exports (<code>DSC-roster-v1</code>), single character JSON files, Foundry VTT dnd5e actor exports, and Roll20 character JSON (best-effort β€” attribute names vary per sheet).</p>
+          <p class="muted small" style="margin-top:0.5rem">Compatible with DSC Toolkit exports (<code>DSC-roster-v1</code>), single character JSON files, Foundry VTT dnd5e actor exports, and Roll20 character JSON (best-effort — attribute names vary per sheet).</p>
           <p class="muted small" id="regression-results" hidden></p>
         </div>
 
@@ -810,7 +831,7 @@
     <div id="dice-panel" class="dice-panel hidden">
       <div class="dice-header">
         <h2>Dice Roller</h2>
-        <button id="dice-close" class="icon-btn" aria-label="Close">Γ—</button>
+        <button id="dice-close" class="icon-btn" aria-label="Close">✕</button>
       </div>
       <div class="dice-body">
         <div class="dice-controls">
@@ -843,7 +864,7 @@
           <button id="roll-btn" class="btn primary full-width">Roll Selected</button>
         </div>
         <div id="dice-result" class="dice-result">
-          <div class="result-total">β€”</div>
+          <div class="result-total">—</div>
           <div class="result-detail"></div>
         </div>
         <div class="dice-history">
@@ -860,7 +881,7 @@
       <div class="modal-content">
         <div class="modal-header">
           <h2 id="modal-title">Title</h2>
-          <button id="modal-close" class="icon-btn">Γ—</button>
+          <button id="modal-close" class="icon-btn">✕</button>
         </div>
         <div id="modal-body" class="modal-body"></div>
         <div class="modal-footer">
