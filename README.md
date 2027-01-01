@@ -301,6 +301,75 @@ with honest scope:
 
 ---
 
+## Sync — setup guide
+
+Sync keeps every device on the same state: characters, combat, sessions,
+dice history. It is opt-in — the app works fully offline (BroadcastChannel
+same-browser sync + JSON export/import), and a room only activates when a
+DM connects one.
+
+### 1. Start the room (DM side)
+
+From the repo folder:
+
+```
+node server/sync-server.cjs                 # auto room + key, this machine only
+node server/sync-server.cjs --room MYROOM   # fixed room code
+node server/sync-server.cjs --host 0.0.0.0  # LAN players can join
+node server/sync-server.cjs --tunnel        # public URL, playable from anywhere
+node server/sync-server.cjs --watch <dir>   # live Dungeon Alchemist map sync
+```
+
+Options: `--port` (default 8787), `--key <secret>` (else one is generated).
+The server prints a **player link** (`…index.html?role=player&room=…&mapPopout=1&syncUrl=…&syncKey=…`)
+— share it with your players; treat it like a Wi-Fi password. State persists
+to `server/data/<ROOM>.json`; restarting reloads the room from disk.
+
+### 2. Connect the DM workspace
+
+Open the app, switch to DM, go to the **Sync** tab:
+
+- **Server URL / Room / Key** — fill from the server banner (or just press
+  *Copy command* and paste it into a terminal). *Connect* joins the room;
+  status dot, peers online and pending pushes update live.
+- **Push now / Reset room** — force an upload, or wipe the room and start clean.
+- **Unlock / Re-lock player sheets** — relayed to connected players; unlocking
+  allows full sheet edits until their next save.
+- **DM passcode** — choose something players were never told and press *Set /
+  change passcode*. Only a salted hash is stored, and it syncs with the
+  campaign. Players use it to unlock the hidden DM switch (icon-only, right
+  of the dice roller on the player page). Until a passcode exists anywhere,
+  the first switch is free — that bootstrap lets the DM open a fresh install.
+
+### 3. Players
+
+- **Join link** (recommended): the player link above opens straight on the
+  Player Companion page and auto-connects — nothing to type.
+- **Manually**: player page → **CONNECT** tab → Server URL, Room, Key →
+  *Connect*. After building a character, pick it in the dropdown and press
+  **Send latest copy to roster** — your copy and the DM's copy are compared
+  and the most recently updated version wins.
+
+### 4. What crosses the wire
+
+Everything merges with last-writer-wins, but DM-only campaign fields
+(villains, factions, forces, sessions, notes) are withheld from player
+clients by the server; the passcode hash does sync so players can verify it.
+Map image/video assets never cross the wire — remote fog/tokens travel as
+combat-state messages.
+
+### Alternatives & troubleshooting
+
+- **Off-network, no install**: `--tunnel` prints a public trycloudflare.com
+  URL and an updated player link; same as LAN otherwise.
+- **Cloudflare Worker + KV** (no Node server): see `worker/README.md` for
+  deploy steps — same wire contract.
+- **Players can't connect**: same Wi-Fi? Use `--host 0.0.0.0`. Behind a
+  router? Use `--tunnel`. Check the *Last sync* / *Peers online* stats in the
+  DM Sync tab.
+- **Room gone wrong**: *Reset room* on the DM side, or delete
+  `server/data/<ROOM>.json` and restart the server.
+
 ## Ground rules
 
 - **Static & offline-first**: no build step required; vanilla JS; GitHub Pages

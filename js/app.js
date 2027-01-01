@@ -12054,6 +12054,9 @@ ${noteRows}
             });
           });
         }
+        // Umbrarian is DM-gated content — strip the whole box on player devices
+        const umbBox = document.querySelector('.umbrarian-box');
+        if (isPlayerApp() && umbBox) umbBox.remove();
         const umbCb = $('#m-umbrarian');
         const umbFields = $('#m-umbrarian-fields');
         const features = $('#m-features');
